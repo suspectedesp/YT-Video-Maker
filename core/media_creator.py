@@ -1,4 +1,4 @@
-"""Erzeugt die drei Medien-Dateien: normales Video, Short-MP3, Short-Video."""
+"""Create the three media files: normal video, short MP3, short video."""
 
 from collections import namedtuple
 
@@ -14,11 +14,11 @@ from .ffmpeg_tools import run_command, get_media_duration, get_video_resolution
 from .time_utils import format_time
 
 
-# scale_filter:  FFmpeg-Skalierung vor dem Crop
-# scaled_width/height: Größe des Videos nach der Skalierung (für die Vorschau)
-# x, y:          linke obere Ecke des 9:16 Ausschnitts im skalierten Video
-# horizontal:    True = Ausschnitt wird seitlich verschoben (Position wirkt),
-#                False = Quelle ist zu schmal, es wird oben/unten gecroppt
+# scale_filter:        FFmpeg scaling applied before the crop
+# scaled_width/height: video size after scaling (for the preview)
+# x, y:                top-left corner of the 9:16 crop in the scaled video
+# horizontal:          True = crop slides sideways (position applies),
+#                      False = source too narrow, crops top/bottom instead
 ShortCrop = namedtuple(
     "ShortCrop",
     "scale_filter scaled_width scaled_height x y horizontal",
@@ -26,10 +26,10 @@ ShortCrop = namedtuple(
 
 
 def build_fade_filter(duration):
-    """FFmpeg-Audiofilter für Ein- und Ausblenden, oder None wenn beides aus ist.
+    """FFmpeg audio filter for fade in/out, or None if both are off.
 
-    Ist der Ausschnitt zu kurz für beide Fades, werden sie gleichmäßig
-    verkleinert (zusammen höchstens die halbe Länge).
+    If the clip is too short for both fades, they are scaled down
+    proportionally (together at most half the clip length).
     """
     fade_in = max(0.0, FADE_IN_MS / 1000.0)
     fade_out = max(0.0, FADE_OUT_MS / 1000.0)
@@ -59,7 +59,7 @@ def build_fade_filter(duration):
 
 
 def create_normal_video(ffmpeg, image_file, audio_file, output_file):
-    """1920x1080 Video aus Artwork + kompletter Beat."""
+    """1920x1080 video from artwork + the full beat."""
     print("\nCreating 1920x1080 video...")
 
     video_filter = (
@@ -87,7 +87,7 @@ def create_normal_video(ffmpeg, image_file, audio_file, output_file):
 
 
 def create_short_mp3(ffmpeg, audio_file, output_file, start_time, end_time):
-    """Schneidet den gewählten Abschnitt des Beats als MP3 aus."""
+    """Cut the chosen section of the beat as MP3."""
     duration = end_time - start_time
 
     print("\nCreating Short MP3...")
@@ -118,15 +118,15 @@ def create_short_mp3(ffmpeg, audio_file, output_file, start_time, end_time):
 
 
 def get_short_crop(source_width, source_height, crop_position=SHORT_CROP_POSITION):
-    """Berechnet den 9:16 Ausschnitt (wird für Vorschau UND Rendering benutzt)."""
+    """Compute the 9:16 crop (used for both preview and rendering)."""
     scaled_width = source_width * SHORT_HEIGHT / source_height
 
-    # scale=-2:... rundet die Breite auf eine gerade Zahl.
-    # Wir rechnen mit dem abgerundeten Wert, damit der Crop nie über den Rand geht.
+    # scale=-2:... rounds the width to an even number. Use the rounded-down
+    # value so the crop never goes past the edge.
     usable_width = int(scaled_width) // 2 * 2
     extra_width = usable_width - SHORT_WIDTH
 
-    # Quelle ist breit genug -> horizontal croppen
+    # Source is wide enough -> crop horizontally
     if extra_width >= 0:
         center_x = extra_width / 2
         crop_x = center_x + crop_position * center_x
@@ -139,7 +139,7 @@ def get_short_crop(source_width, source_height, crop_position=SHORT_CROP_POSITIO
             True,
         )
 
-    # Quelle ist zu schmal -> vertikal croppen (immer mittig)
+    # Source too narrow -> crop vertically (always centered)
     scaled_height = source_height * SHORT_WIDTH / source_width
     usable_height = int(scaled_height) // 2 * 2
     extra_height = max(0, usable_height - SHORT_HEIGHT)
@@ -154,7 +154,7 @@ def get_short_crop(source_width, source_height, crop_position=SHORT_CROP_POSITIO
 
 
 def build_short_crop_filter(source_width, source_height, crop_position=SHORT_CROP_POSITION):
-    """Der komplette FFmpeg-Filter für den Short."""
+    """The complete FFmpeg filter for the short."""
     crop = get_short_crop(source_width, source_height, crop_position)
 
     return (
@@ -166,11 +166,11 @@ def build_short_crop_filter(source_width, source_height, crop_position=SHORT_CRO
 def create_synced_short(ffmpeg, ffprobe, mkv_file, audio_file, output_file,
                         video_start, audio_start, duration,
                         crop_position=SHORT_CROP_POSITION):
-    """1080x1920 Short, zugeschnitten auf den Beat-Ausschnitt, MIT Beat-Ton.
+    """1080x1920 short cut to the beat section, WITH beat audio.
 
-    video_start: Startzeit im MKV (Sekunden)
-    audio_start: Startzeit im Beat (Sekunden) = Anfang des gewählten Bars
-    duration:    Länge des Ausschnitts (Sekunden)
+    video_start: start time in the MKV (seconds)
+    audio_start: start time in the beat (seconds) = start of the chosen bar
+    duration:    length of the section (seconds)
     """
     print("\nCreating synced 1080x1920 Short video (with beat audio)...")
     print(f"Video: {format_time(video_start)} -> {format_time(video_start + duration)}")
@@ -184,7 +184,7 @@ def create_synced_short(ffmpeg, ffprobe, mkv_file, audio_file, output_file,
 
     fade_filter = build_fade_filter(duration)
 
-    # Der Ton kommt direkt aus der Beat-Datei (nicht aus dem MKV).
+    # Audio comes directly from the beat file (not the MKV).
     command = [
         ffmpeg, "-y",
         "-ss", str(video_start), "-t", str(duration), "-i", mkv_file,
@@ -214,7 +214,7 @@ def create_synced_short(ffmpeg, ffprobe, mkv_file, audio_file, output_file,
 
 def create_short_from_mkv(ffmpeg, ffprobe, mkv_file, output_file,
                           crop_position=SHORT_CROP_POSITION):
-    """1080x1920 Short aus dem kompletten MKV (ohne Ton, kein Trimmen)."""
+    """1080x1920 short from the full MKV (no audio, no trimming)."""
     mkv_duration = get_media_duration(ffprobe, mkv_file)
 
     print("\nCreating 1080x1920 Short video...")
@@ -231,8 +231,7 @@ def create_short_from_mkv(ffmpeg, ffprobe, mkv_file, output_file,
     print(f"Crop position: {crop_position}")
     print(f"Video filter: {video_filter}")
 
-    # Nur Video, kein MKV-Ton.
-    # Die Short-MP3 wird später manuell in DaVinci hinzugefügt.
+    # Video only, no MKV audio. The Short MP3 is added manually in DaVinci later.
     command = [
         ffmpeg, "-y",
         "-i", mkv_file,

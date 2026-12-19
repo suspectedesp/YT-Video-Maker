@@ -1,13 +1,13 @@
-"""Zentrale Einstellungen für den Type Beat Video Maker."""
+"""Central settings for the Type Beat Video Maker."""
 
 import os
 
-# Ordner, in dem alle Skript-Dateien liegen
-# (hier werden auch ffmpeg.exe, ffprobe.exe und shorts.txt gesucht)
+# Folder containing the script files
+# (ffmpeg.exe, ffprobe.exe and shorts.txt are also looked up here)
 BASE_FOLDER = os.path.dirname(os.path.abspath(__file__))
 
 # ------------------------------------------------------------
-# Videoformate
+# Video formats
 # ------------------------------------------------------------
 
 NORMAL_WIDTH = 1920
@@ -27,119 +27,89 @@ CRF = 18
 AUDIO_BITRATE = "320k"
 
 # ------------------------------------------------------------
-# Takte (Bars)
+# Bars
 # ------------------------------------------------------------
-# Start und Ende der Short-MP3 werden in Bars angegeben.
-# Bar 1 beginnt bei 0:00 des Beats.
+# Start and end of the short MP3 are given in bars. Bar 1 starts at 0:00.
 #
-# BEATS_PER_BAR:      Schläge pro Takt (4 = 4/4-Takt)
-# BAR_OFFSET_SECONDS: Falls dein Beat nicht exakt bei 0:00 mit Bar 1
-#                     beginnt (z.B. kurze Stille am Anfang), hier die
-#                     Sekunden bis zum Beginn von Bar 1 eintragen.
+# BEATS_PER_BAR:      beats per bar (4 = 4/4 time)
+# BAR_OFFSET_SECONDS: seconds until bar 1 begins, if the beat doesn't
+#                     start exactly at 0:00 (e.g. silence at the start)
 # ------------------------------------------------------------
 
 BEATS_PER_BAR = 4
 BAR_OFFSET_SECONDS = 0.0
 
 # ------------------------------------------------------------
-# Vorlauf (Lead-in)
+# Lead-in
 # ------------------------------------------------------------
-# Wie viele Bars VOR dem eingegebenen Start-Bar der Short beginnen soll.
-# Den Start-Bar gibst du im Fenster an (z.B. Bar, an dem der Chorus
-# beginnt), der Schnitt startet dann entsprechend früher.
+# Bars BEFORE the entered start bar at which the short begins.
+# Clamped to bar 1. Half bars are allowed (e.g. 0.5).
 #
-#   LEAD_IN_BARS = 0   ->  Short beginnt genau am Start-Bar
-#   LEAD_IN_BARS = 1   ->  Short beginnt 1 Bar davor
-#   LEAD_IN_BARS = 2   ->  Short beginnt 2 Bars davor
-#
-# Beispiel: Chorus bei Bar 9, Ende Bar 17, LEAD_IN_BARS = 2
-#           -> Short geht von Bar 7 bis Bar 17.
-#
-# Das Ende bleibt, wie eingegeben. Ist nicht genug Platz (z.B. Chorus
-# bei Bar 2 und Vorlauf 2), beginnt der Short bei Bar 1.
-# Auch halbe Bars sind möglich (z.B. 0.5).
+# Example: chorus at bar 9, end bar 17, LEAD_IN_BARS = 2
+#          -> short runs from bar 7 to bar 17.
 # ------------------------------------------------------------
 
 LEAD_IN_BARS = 1
 
 # ------------------------------------------------------------
-# Nachlauf (Lead-out)
+# Lead-out
 # ------------------------------------------------------------
-# Wie viele Bars NACH dem eingegebenen End-Bar der Short noch
-# weiterlaufen soll (Gegenstück zum Vorlauf).
+# Bars AFTER the entered end bar that the short keeps running.
+# Clamped to the end of the beat. Half bars are allowed (e.g. 0.5).
 #
-#   LEAD_OUT_BARS = 0   ->  Short endet genau am End-Bar
-#   LEAD_OUT_BARS = 1   ->  Short läuft 1 Bar länger
-#   LEAD_OUT_BARS = 2   ->  Short läuft 2 Bars länger
-#
-# Beispiel: Chorus von Bar 9 bis Bar 17, LEAD_IN_BARS = 2,
-#           LEAD_OUT_BARS = 1  ->  Short geht von Bar 7 bis Bar 18.
-#
-# Ist nach dem Chorus nicht mehr genug Beat übrig, endet der Short
-# am Ende des Beats. Auch halbe Bars sind möglich (z.B. 0.5).
+# Example: chorus bar 9 to 17, LEAD_IN_BARS = 2, LEAD_OUT_BARS = 1
+#          -> short runs from bar 7 to bar 18.
 # ------------------------------------------------------------
 
 LEAD_OUT_BARS = 0
 
 # ------------------------------------------------------------
-# Ein- und Ausblenden (Fade)
+# Fade in / out
 # ------------------------------------------------------------
-# Kurzes Ein- und Ausblenden am Anfang und Ende der Short-MP3 (und des
-# Tons im ausgerichteten Short-Video). Verhindert das Knacken, das
-# entsteht, wenn der Schnitt mitten in einem Ton liegt.
+# Fade at the start and end of the short MP3 (and the audio of the
+# aligned short video). Prevents clicks when the cut lands mid-tone.
 #
-# Angabe in Millisekunden, 0 = aus.
-#
-#   20 bis 50    kaum hörbar, nur gegen das Knacken
-#   200 bis 500  deutlich hörbares Ein-/Ausblenden
-#
-# Ist der Short sehr kurz, werden beide Werte automatisch verkleinert.
+# In milliseconds, 0 = off. 20-50 is barely audible, 200-500 is a
+# clearly audible fade. Both values are reduced automatically for
+# very short shorts.
 # ------------------------------------------------------------
 
 FADE_IN_MS = 30
 FADE_OUT_MS = 30
 
 # ------------------------------------------------------------
-# Short Video Crop
+# Short video crop
 # ------------------------------------------------------------
-# Startwert für die horizontale Position des 9:16 Ausschnitts.
-# Im Eingabefenster kann sie per Regler geändert werden.
+# Initial horizontal position of the 9:16 crop (adjustable via slider
+# in the input window).
 #
-#  0.0 = Mitte
-# -1.0 = ganz links
-# +1.0 = ganz rechts
+#  0.0 = center, -1.0 = far left, +1.0 = far right
 # ------------------------------------------------------------
 
 SHORT_CROP_POSITION = 0.0
 
 # ------------------------------------------------------------
-# Automatisches Ausrichten (Auto-Sync)
+# Auto-sync
 # ------------------------------------------------------------
-# Wenn im MKV der Beat zu hören ist, wird er mit der Beat-Datei
-# verglichen, um das Video passend zuzuschneiden.
+# If the beat is audible in the MKV, it is matched against the beat
+# file to crop the video accordingly.
 #
-# SYNC_SAMPLE_RATE:           Abtastrate für den Vergleich (Hz)
-# SYNC_SILENCE_RMS:           darunter gilt der MKV-Ton als stumm
-# SYNC_MIN_CONFIDENCE:        so ähnlich müssen Beat und MKV-Ton
-#                             mindestens sein (0 bis 1)
-# SYNC_AMBIGUOUS_RATIO:       passt der Ton an einer weiteren Stelle
-#                             mindestens so gut (Anteil des besten
-#                             Treffers), gilt sie als gleichwertiger
-#                             Kandidat. Das passiert bei Loops: Der
-#                             Beat wiederholt sich, also passt der Ton
-#                             an mehreren Stellen.
-# SYNC_MAX_VARIANTS:          so viele Varianten werden bei mehreren
-#                             Kandidaten höchstens gerendert (die erste
-#                             ist die wahrscheinlichste).
-# ------------------------------------------------------------
-
+# SYNC_SAMPLE_RATE:     sample rate used for matching (Hz)
+# SYNC_SILENCE_RMS:     MKV audio below this level counts as silent
+# SYNC_MIN_CONFIDENCE:  minimum similarity between beat and MKV audio (0-1)
+# SYNC_AMBIGUOUS_RATIO: if the audio matches another position at least
+#                       this well (fraction of the best match), it counts
+#                       as an equal candidate. Happens with loops, where
+#                       the beat repeats.
+# SYNC_MAX_VARIANTS:    max. number of variants rendered when there are
+#                       several candidates (the first is the most likely)
+#
 # SYNC_ASSUME_RECORDING_STARTS:
-#   Wenn sich der Beat wiederholt, kann der Ton nicht sagen, welche
-#   Wiederholung gemeint ist. Dann wird geraten, wo die Aufnahme beginnt:
-#     "bars" = am gewählten Start-Bar (das MKV ist der Clip für den Short)
-#     "beat" = am Anfang des Beats (Aufnahme lief ab Bar 1 mit)
-#   Die anderen Möglichkeiten werden als zusätzliche Varianten (ALT)
-#   mitgerendert.
+#   If the beat repeats, the audio can't tell which repetition is meant,
+#   so the recording start is guessed:
+#     "bars" = at the chosen start bar (the MKV is the clip for the short)
+#     "beat" = at the start of the beat (recording ran from bar 1)
+#   The other options are rendered as additional (ALT) variants.
 # ------------------------------------------------------------
 
 SYNC_ASSUME_RECORDING_STARTS = "bars"
@@ -150,26 +120,22 @@ SYNC_AMBIGUOUS_RATIO = 0.95
 SYNC_MAX_VARIANTS = 3
 
 # ------------------------------------------------------------
-# YouTube Description
+# YouTube description
 # ------------------------------------------------------------
-# YOUTUBE.txt im Ausgabeordner wird so zusammengesetzt:
+# YOUTUBE.txt in the output folder is assembled as:
 #
 #     BEFORE_TIMESTAMPS
-#     <Inhalt von shorts.txt>      (der Timestamps-Teil)
+#     <contents of shorts.txt>      (the timestamps part)
 #     AFTER_TIMESTAMPS
 #
-# Leere Texte werden übersprungen. Zwischen den Teilen steht
-# jeweils eine Leerzeile.
-#
-# In allen drei Teilen wird BEATNAME durch den Namen des Beats
-# ersetzt (aus dem Dateinamen).
-#
-# Ein Text steht zwischen den dreifachen Anführungszeichen und darf
-# mehrere Zeilen haben. Beispiel:
+# Empty texts are skipped; parts are separated by a blank line.
+# BEATNAME is replaced with the beat's name (from the file name) in
+# all three parts. Texts go between triple quotes and may span
+# multiple lines. Example:
 #
 # BEFORE_TIMESTAMPS = """
 # BEATNAME | Free Type Beat
-# Kostenlos nutzen mit Credit: prod. by DEINNAME
+# Free to use with credit: prod. by YOURNAME
 # """
 # ------------------------------------------------------------
 

@@ -1,4 +1,4 @@
-"""FFmpeg / FFprobe: Programme finden, ausführen und Mediendaten auslesen."""
+"""FFmpeg / FFprobe: locate the programs, run them and read media data."""
 
 import os
 import subprocess
@@ -7,9 +7,9 @@ from .config import BASE_FOLDER
 
 
 def find_ffmpeg():
-    """Sucht ffmpeg/ffprobe zuerst neben dem Skript, dann im PATH.
+    """Look for ffmpeg/ffprobe next to the script first, then in PATH.
 
-    Gibt (ffmpeg, ffprobe) zurück, oder (None, None) wenn nichts gefunden wurde.
+    Returns (ffmpeg, ffprobe), or (None, None) if nothing was found.
     """
     local_ffmpeg = os.path.join(BASE_FOLDER, "ffmpeg.exe")
     local_ffprobe = os.path.join(BASE_FOLDER, "ffprobe.exe")
@@ -32,7 +32,7 @@ def find_ffmpeg():
 
 
 def run_command(command):
-    """Führt einen FFmpeg-Befehl aus und wirft einen Fehler, falls er fehlschlägt."""
+    """Run an FFmpeg command and raise an error if it fails."""
     print("\nRunning FFmpeg...")
 
     result = subprocess.run(command)
@@ -42,7 +42,7 @@ def run_command(command):
 
 
 def get_media_duration(ffprobe, media_file):
-    """Länge einer Audio-/Videodatei in Sekunden."""
+    """Length of an audio/video file in seconds."""
     command = [
         ffprobe,
         "-v", "error",
@@ -63,7 +63,7 @@ def get_media_duration(ffprobe, media_file):
 
 
 def extract_frame(ffmpeg, video_file, seconds, output_png, width):
-    """Speichert ein einzelnes Bild aus dem Video als PNG (für die Vorschau)."""
+    """Save a single video frame as PNG (for the preview)."""
     command = [
         ffmpeg, "-y",
         "-loglevel", "error",
@@ -81,7 +81,7 @@ def extract_frame(ffmpeg, video_file, seconds, output_png, width):
 
 
 def get_video_resolution(ffprobe, video_file):
-    """Auflösung (Breite, Höhe) der ersten Videospur."""
+    """Resolution (width, height) of the first video stream."""
     command = [
         ffprobe,
         "-v", "error",

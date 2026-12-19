@@ -1,9 +1,9 @@
-"""TYPE BEAT VIDEO MAKER – Startpunkt.
+"""TYPE BEAT VIDEO MAKER - entry point.
 
-Zum Starten:  python main.py
+Start with:  python main.py
 
-Ablauf: Zuerst werden ALLE Angaben abgefragt (Beat, Artwork, MKV,
-Start-/End-Bar, Crop-Position), danach läuft alles ohne Eingriff durch.
+Flow: ALL inputs are collected first (beat, artwork, MKV, start/end bar,
+crop position), then everything runs without further interaction.
 """
 
 import os
@@ -26,7 +26,7 @@ from core.time_utils import format_time, seconds_to_bar
 
 
 # ============================================================
-# HILFSFUNKTIONEN
+# HELPERS
 # ============================================================
 
 def pick_file(title, filetypes):
@@ -34,7 +34,7 @@ def pick_file(title, filetypes):
 
 
 def report_cancel(reason):
-    """Meldet einen Abbruch in der Konsole und per Fenster."""
+    """Report a cancellation in the console and in a dialog."""
     print(f"\nCancelled: {reason}")
 
     messagebox.showinfo(
@@ -44,7 +44,7 @@ def report_cancel(reason):
 
 
 def open_folder(path):
-    """Öffnet den Ordner im Datei-Explorer."""
+    """Open the folder in the file explorer."""
     try:
         if sys.platform.startswith("win"):
             os.startfile(path)
@@ -57,7 +57,7 @@ def open_folder(path):
 
 
 def describe_offset(offset, bpm):
-    """Kurze Beschreibung, wo im Beat die Aufnahme beginnt."""
+    """Short description of where in the beat the recording starts."""
     if offset >= 0:
         return f"the recording starts at bar {seconds_to_bar(offset, bpm):.1f} of the beat"
 
@@ -72,15 +72,15 @@ def alt_path(output_file, number):
 
 def try_synced_short(ffmpeg, ffprobe, mkv_file, audio_file, output_file,
                      settings, bpm):
-    """Versucht, das Short-Video automatisch zum Beat auszurichten.
+    """Try to align the short video with the beat automatically.
 
-    Gibt (dateien, hinweis, problem) zurück:
-      dateien: Liste (pfad, offset, video_start), wahrscheinlichste zuerst
-      hinweis: Text, falls der Beat sich wiederholt und es mehrere Varianten gibt
-      problem: Grund, falls nichts erzeugt wurde
+    Returns (files, note, problem):
+      files:   list of (path, offset, video_start), most likely first
+      note:    text if the beat repeats and there are several variants
+      problem: reason if nothing was created
 
-    Klappt etwas nicht, ist das kein Fehler: Es bleibt einfach bei
-    "wie gehabt" (Video ohne Ton, du richtest es selbst in DaVinci aus).
+    Failure is not an error: it just falls back to the manual workflow
+    (video without audio, aligned by hand in DaVinci).
     """
     print("\nChecking if the MKV audio can be aligned with the beat...")
 
@@ -229,7 +229,7 @@ def main():
     print("TYPE BEAT VIDEO MAKER")
     print("=" * 60)
 
-    # --- FFmpeg finden ---------------------------------------
+    # --- Locate FFmpeg ---------------------------------------
 
     ffmpeg, ffprobe = find_ffmpeg()
 
@@ -249,7 +249,7 @@ def main():
     root.withdraw()
 
     # ========================================================
-    # ALLE ANGABEN ABFRAGEN
+    # COLLECT ALL INPUTS
     # ========================================================
 
     # --- Beat ------------------------------------------------
@@ -316,7 +316,7 @@ def main():
     if not mkv_file:
         print("No MKV selected. Only the Short MP3 will be created.")
 
-    # --- shorts.txt (nur Nachfrage, falls nicht neben dem Skript) ---
+    # --- shorts.txt (only prompts if not next to the script) ---
 
     try:
         shorts_file = find_shorts_file()
@@ -324,7 +324,7 @@ def main():
         report_cancel("No shorts.txt selected.")
         return
 
-    # --- Bars + Crop-Position --------------------------------
+    # --- Bars + crop position --------------------------------
 
     settings = ask_settings(
         root, ffmpeg, ffprobe,
@@ -350,10 +350,10 @@ def main():
         print(f"Crop position: {settings['crop_position']}")
 
     # ========================================================
-    # AB HIER LÄUFT ALLES AUTOMATISCH
+    # FROM HERE ON EVERYTHING RUNS AUTOMATICALLY
     # ========================================================
 
-    # --- Ausgabeordner & Dateinamen --------------------------
+    # --- Output folder & file names --------------------------
 
     output_folder = os.path.join(os.path.dirname(audio_file), beat_name)
     os.makedirs(output_folder, exist_ok=True)
@@ -373,7 +373,7 @@ def main():
         messagebox.showerror("YOUTUBE.txt Error", str(error))
         return
 
-    # --- Normales Video --------------------------------------
+    # --- Normal video ----------------------------------------
 
     try:
         create_normal_video(ffmpeg, image_file, audio_file, normal_output)
@@ -389,7 +389,7 @@ def main():
         messagebox.showerror("Short MP3 Error", str(error))
         return
 
-    # --- Short Video aus MKV ---------------------------------
+    # --- Short video from MKV --------------------------------
 
     if mkv_file:
         try:
@@ -401,7 +401,7 @@ def main():
             messagebox.showerror("Short Video Error", str(error))
             return
 
-    # --- Automatisch ausrichten (nur wenn im MKV der Beat zu hören ist) ---
+    # --- Auto-align (only if the beat is audible in the MKV) ---
 
     synced_files = []
     sync_note = None
@@ -415,7 +415,7 @@ def main():
         if sync_problem:
             print(f"\nAuto-align skipped: {sync_problem}")
 
-    # --- Fertig ----------------------------------------------
+    # --- Done ------------------------------------------------
 
     open_folder(output_folder)
 

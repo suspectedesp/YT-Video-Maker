@@ -1,10 +1,10 @@
-"""Zeit-Eingabe, -Formatierung und Umrechnung zwischen Bars und Sekunden."""
+"""Time input, formatting and conversion between bars and seconds."""
 
 from .config import BAR_OFFSET_SECONDS, BEATS_PER_BAR
 
 
 def parse_time(time_string):
-    """Wandelt '0:42' oder '42' in Sekunden um."""
+    """Convert '0:42' or '42' to seconds."""
     parts = time_string.strip().split(":")
 
     if len(parts) == 2:
@@ -23,7 +23,7 @@ def parse_time(time_string):
 
 
 def format_time(seconds):
-    """Wandelt Sekunden in 'm:ss.ss' um."""
+    """Convert seconds to 'm:ss.ss'."""
     minutes = int(seconds // 60)
     remaining = seconds % 60
 
@@ -31,14 +31,14 @@ def format_time(seconds):
 
 
 def bar_to_seconds(bar, bpm):
-    """Zeitpunkt, an dem ein Bar beginnt (Bar 1 = Anfang des Beats)."""
+    """Time at which a bar starts (bar 1 = start of the beat)."""
     seconds_per_bar = BEATS_PER_BAR * 60.0 / bpm
 
     return (bar - 1) * seconds_per_bar + BAR_OFFSET_SECONDS
 
 
 def seconds_to_bar(seconds, bpm):
-    """Umkehrung von bar_to_seconds (Ergebnis kann Nachkommastellen haben)."""
+    """Inverse of bar_to_seconds (result may be fractional)."""
     seconds_per_bar = BEATS_PER_BAR * 60.0 / bpm
 
     return (seconds - BAR_OFFSET_SECONDS) / seconds_per_bar + 1

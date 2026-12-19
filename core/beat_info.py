@@ -1,4 +1,4 @@
-"""Beat-Infos aus dem Dateinamen lesen und YOUTUBE.txt erzeugen."""
+"""Read beat info from the file name and create YOUTUBE.txt."""
 
 import os
 import re
@@ -8,14 +8,14 @@ from .config import AFTER_TIMESTAMPS, BASE_FOLDER, BEFORE_TIMESTAMPS
 
 
 def get_beat_info(audio_file):
-    """Liest Name, BPM und Key aus dem Dateinamen.
+    """Read name, BPM and key from the file name.
 
-    Erlaubte Formate:
+    Allowed formats:
         beatname 140 Fmin
         beatname Fmin 140
         beatname 140bpm Fmin
 
-    Gibt (name, bpm, key) zurück.
+    Returns (name, bpm, key).
     """
     filename = os.path.splitext(os.path.basename(audio_file))[0]
     parts = filename.split()
@@ -68,12 +68,12 @@ def get_beat_info(audio_file):
 
 
 def get_beat_name(audio_file):
-    """Nur der Beat-Name (siehe get_beat_info)."""
+    """Beat name only (see get_beat_info)."""
     return get_beat_info(audio_file)[0]
 
 
 def find_shorts_file():
-    """Sucht shorts.txt neben dem Skript. Falls nicht vorhanden, wird man gefragt."""
+    """Look for shorts.txt next to the script; ask the user if it's missing."""
     shorts_file = os.path.join(BASE_FOLDER, "shorts.txt")
 
     if os.path.isfile(shorts_file):
@@ -100,14 +100,14 @@ def find_shorts_file():
 
 
 def build_youtube_text(timestamps_text, beat_name):
-    """Setzt die YouTube-Beschreibung zusammen: davor + Timestamps + danach."""
+    """Assemble the description: before + timestamps + after."""
     parts = [
         BEFORE_TIMESTAMPS.strip("\r\n"),
         timestamps_text.strip("\r\n"),
         AFTER_TIMESTAMPS.strip("\r\n"),
     ]
 
-    # Teile, die nur aus Leerraum bestehen, werden übersprungen
+    # Skip whitespace-only parts
     parts = [part for part in parts if part.strip()]
 
     text = "\n\n".join(parts) + "\n"
@@ -116,9 +116,9 @@ def build_youtube_text(timestamps_text, beat_name):
 
 
 def create_youtube_file(shorts_file, output_folder, beat_name):
-    """Erzeugt YOUTUBE.txt: BEFORE_TIMESTAMPS + shorts.txt + AFTER_TIMESTAMPS.
+    """Create YOUTUBE.txt: BEFORE_TIMESTAMPS + shorts.txt + AFTER_TIMESTAMPS.
 
-    BEATNAME wird in allen Teilen durch den Beat-Namen ersetzt.
+    BEATNAME is replaced with the beat name in all parts.
     """
     with open(shorts_file, "r", encoding="utf-8") as file:
         timestamps_text = file.read()

@@ -1,4 +1,4 @@
-"""Ein Fenster für alle Angaben: Start-/Ende-Bar und Crop-Position mit Vorschau."""
+"""One window for all inputs: start/end bar and crop position with preview."""
 
 import os
 import shutil
@@ -24,7 +24,7 @@ from .time_utils import bar_to_seconds, format_time, seconds_to_bar
 
 PREVIEW_WIDTH = 640
 
-# Toleranz, falls der End-Bar wegen Rundung minimal über das Beat-Ende ragt
+# Tolerance in case rounding pushes the end bar slightly past the end of the beat
 END_TOLERANCE_SECONDS = 0.25
 
 
@@ -59,7 +59,7 @@ class SettingsDialog:
 
         pad = {"padx": 12, "pady": 6}
 
-        # --- Beat-Infos ----------------------------------------
+        # --- Beat info -----------------------------------------
 
         header = (
             f"{beat_name}   |   {bpm} BPM   |   {key}\n"
@@ -71,7 +71,7 @@ class SettingsDialog:
             window, text=header, justify="left", font=("Segoe UI", 10, "bold")
         ).pack(anchor="w", **pad)
 
-        # --- Short MP3 (Bars) ----------------------------------
+        # --- Short MP3 (bars) ----------------------------------
 
         bars_frame = tk.LabelFrame(window, text="Short MP3 (by bars)")
         bars_frame.pack(fill="x", **pad)
@@ -129,7 +129,7 @@ class SettingsDialog:
         self.start_var.trace_add("write", lambda *args: self.update_info())
         self.end_var.trace_add("write", lambda *args: self.update_info())
 
-        # --- Short Video Crop ----------------------------------
+        # --- Short video crop ----------------------------------
 
         if mkv_file:
             self.build_crop_section(window, ffmpeg, ffprobe, pad)
@@ -150,7 +150,7 @@ class SettingsDialog:
         self.show(window)
 
     # --------------------------------------------------------
-    # Aufbau
+    # Layout
     # --------------------------------------------------------
 
     def build_crop_section(self, window, ffmpeg, ffprobe, pad):
@@ -186,7 +186,7 @@ class SettingsDialog:
         self.crop_scale.set(SHORT_CROP_POSITION)
         self.crop_scale.pack(padx=12, pady=(0, 6))
 
-        # Zu schmale Quelle: Position hat keine Wirkung
+        # Source too narrow: position has no effect
         if self.source_size:
             crop = get_short_crop(*self.source_size)
 
@@ -204,7 +204,7 @@ class SettingsDialog:
         self.draw_overlay()
 
     def load_preview(self, window, ffmpeg, ffprobe):
-        """Holt ein Bild aus der Mitte des Videos für die Vorschau."""
+        """Grab a frame from the middle of the video for the preview."""
         temp_dir = tempfile.mkdtemp(prefix="beatmaker_")
 
         try:
@@ -217,7 +217,7 @@ class SettingsDialog:
                 ffmpeg, self.mkv_file, duration / 2, frame_file, PREVIEW_WIDTH
             )
 
-            # PhotoImage liest die Datei sofort, danach kann sie gelöscht werden
+            # PhotoImage reads the file immediately, so it can be deleted afterwards
             self.preview_image = tk.PhotoImage(master=window, file=frame_file)
 
         except Exception as error:
@@ -240,11 +240,11 @@ class SettingsDialog:
         self.start_entry.select_range(0, "end")
 
     # --------------------------------------------------------
-    # Vorschau
+    # Preview
     # --------------------------------------------------------
 
     def draw_overlay(self):
-        """Zeichnet den 9:16 Ausschnitt über das Vorschaubild."""
+        """Draw the 9:16 crop over the preview image."""
         if self.canvas is None or self.source_size is None:
             return
 
@@ -261,7 +261,7 @@ class SettingsDialog:
 
         self.canvas.delete("overlay")
 
-        # Bereiche außerhalb des Ausschnitts abdunkeln
+        # Darken the areas outside the crop
         outside = (
             (0, 0, x0, height),
             (x1, 0, width, height),
@@ -283,19 +283,19 @@ class SettingsDialog:
         )
 
     # --------------------------------------------------------
-    # Eingaben prüfen
+    # Input validation
     # --------------------------------------------------------
 
     def read_bars(self):
-        """Liest Start-/End-Bar, wendet Vor-/Nachlauf an und rechnet in Sekunden um.
+        """Read start/end bar, apply lead-in/out and convert to seconds.
 
-        Gibt ein Dict zurück:
-          chorus_bar:     der eingegebene Start-Bar
-          start_bar:      Bar, an dem der Schnitt tatsächlich beginnt
-                          (chorus_bar minus LEAD_IN_BARS, mindestens 1)
-          chorus_end_bar: der eingegebene End-Bar
-          end_bar:        Bar, an dem der Schnitt tatsächlich endet
-                          (chorus_end_bar plus LEAD_OUT_BARS, höchstens Beat-Ende)
+        Returns a dict:
+          chorus_bar:     the entered start bar
+          start_bar:      bar where the cut actually starts
+                          (chorus_bar minus LEAD_IN_BARS, at least 1)
+          chorus_end_bar: the entered end bar
+          end_bar:        bar where the cut actually ends
+                          (chorus_end_bar plus LEAD_OUT_BARS, at most the end of the beat)
         """
         try:
             chorus_bar = float(self.start_var.get().strip().replace(",", "."))
@@ -313,7 +313,7 @@ class SettingsDialog:
         if chorus_end_bar <= chorus_bar:
             raise ValueError("The end bar must be after the start bar.")
 
-        # Die Eingaben selbst müssen im Beat liegen ...
+        # The entered values must lie within the beat...
         entered_start_time = bar_to_seconds(chorus_bar, self.bpm)
         entered_end_time = bar_to_seconds(chorus_end_bar, self.bpm)
 
@@ -329,7 +329,7 @@ class SettingsDialog:
                 f"(the beat ends at bar {fmt(round(self.max_bar, 1))})."
             )
 
-        # ... Vor- und Nachlauf werden bei Bedarf begrenzt.
+        # ...while lead-in/out are clamped if needed.
         start_bar = max(1.0, chorus_bar - LEAD_IN_BARS)
         start_time = max(0.0, bar_to_seconds(start_bar, self.bpm))
 
@@ -428,7 +428,7 @@ class SettingsDialog:
 
 def ask_settings(root, ffmpeg, ffprobe, beat_name, bpm, key,
                  audio_duration, mkv_file):
-    """Zeigt das Fenster. Gibt ein Dict mit den Angaben zurück, bei Abbruch None."""
+    """Show the window. Returns a dict with the inputs, or None if cancelled."""
     dialog = SettingsDialog(
         root, ffmpeg, ffprobe, beat_name, bpm, key, audio_duration, mkv_file
     )

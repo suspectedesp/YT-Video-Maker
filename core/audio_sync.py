@@ -1,14 +1,14 @@
-"""Automatisches Ausrichten: Findet heraus, wo der Beat im MKV-Ton zu hören ist.
+"""Auto-sync: find where the beat is audible in the MKV audio.
 
-Funktioniert nur, wenn
-  - das MKV eine Tonspur hat,
-  - der Ton nicht stumm ist und
-  - der Beat darin wiederzuerkennen ist.
+Only works if
+  - the MKV has an audio track,
+  - the audio is not silent, and
+  - the beat is recognizable in it.
 
-In allen anderen Fällen wird nichts ausgerichtet (find_alignment gibt dann
-None und eine Erklärung zurück) und das Programm arbeitet wie gehabt.
+In all other cases nothing is aligned (find_alignment returns an empty
+list and an explanation) and the program carries on as before.
 
-Benötigt numpy (pip install numpy). Ohne numpy wird der Schritt übersprungen.
+Requires numpy (pip install numpy). Without numpy this step is skipped.
 """
 
 import subprocess
@@ -22,7 +22,7 @@ from .config import (
     SYNC_SILENCE_RMS,
 )
 
-# Wie viel das Video-Ende / der Video-Anfang außerhalb liegen dürfen (Sekunden)
+# How far the video start/end may lie outside the MKV (seconds)
 COVER_TOLERANCE = 0.05
 
 
@@ -42,7 +42,7 @@ def has_audio_stream(ffprobe, media_file):
 
 
 def read_audio(ffmpeg, media_file, np):
-    """Liest den Ton als Mono-Signal mit niedriger Abtastrate."""
+    """Read the audio as a mono signal at a low sample rate."""
     command = [
         ffmpeg,
         "-v", "error",
@@ -63,11 +63,11 @@ def read_audio(ffmpeg, media_file, np):
 
 
 def cross_correlate(np, reference, query, max_peaks=12):
-    """Sucht die Stellen in `reference`, an denen `query` am besten passt.
+    """Find the positions in `reference` where `query` fits best.
 
-    Gibt eine Liste (position_in_samples, ähnlichkeit) zurück, beste zuerst.
-    Ähnlichkeit ist normiert (1.0 = identisch, unabhängig von der Lautstärke).
-    Treffer dicht nebeneinander zählen nur einmal.
+    Returns a list of (position_in_samples, similarity), best first.
+    Similarity is normalized (1.0 = identical, independent of volume).
+    Hits close together count only once.
     """
     n_ref = len(reference)
     n_query = len(query)
@@ -77,7 +77,7 @@ def cross_correlate(np, reference, query, max_peaks=12):
     spectrum = np.fft.rfft(reference, size) * np.conj(np.fft.rfft(query, size))
     corr = np.fft.irfft(spectrum, size)[: n_ref - n_query + 1]
 
-    # Energie von `reference` in jedem Fenster der Länge n_query
+    # Energy of `reference` in every window of length n_query
     cumulative = np.concatenate(([0.0], np.cumsum(reference ** 2)))
     energy = cumulative[n_query:] - cumulative[:-n_query]
 
@@ -105,16 +105,16 @@ def cross_correlate(np, reference, query, max_peaks=12):
 
 
 def find_alignment(ffmpeg, ffprobe, mkv_file, audio_file):
-    """Versucht herauszufinden, wie das MKV zum Beat passt.
+    """Try to find out how the MKV fits the beat.
 
-    Gibt (offsets, nachricht) zurück.
+    Returns (offsets, message).
 
-    offsets = Liste möglicher Zeitpunkte im BEAT (Sekunden), die dem Anfang
-              des MKV entsprechen, wahrscheinlichster zuerst. Negativ heißt:
-              das MKV beginnt vor dem Beat.
-              Mehrere Einträge gibt es, wenn sich der Beat wiederholt (Loop):
-              Dann passt der Ton an mehreren Stellen gleich gut.
-              Leere Liste = nichts gefunden, dann "wie gehabt" weitermachen.
+    offsets = list of possible times in the BEAT (seconds) that correspond
+              to the start of the MKV, most likely first. Negative means
+              the MKV starts before the beat.
+              Multiple entries occur when the beat repeats (loop): the
+              audio then fits equally well at several positions.
+              Empty list = nothing found, carry on as before.
     """
     try:
         import numpy as np
@@ -139,7 +139,7 @@ def find_alignment(ffmpeg, ffprobe, mkv_file, audio_file):
 
     beat_audio = read_audio(ffmpeg, audio_file, np)
 
-    # Das Kürzere wird im Längeren gesucht
+    # The shorter signal is searched within the longer one
     if len(mkv_audio) <= len(beat_audio):
         query, reference, sign = mkv_audio, beat_audio, 1
     else:
@@ -160,7 +160,7 @@ def find_alignment(ffmpeg, ffprobe, mkv_file, audio_file):
             f"(match {best:.2f}, needed {SYNC_MIN_CONFIDENCE:.2f})."
         )
 
-    # Alle Stellen, die (fast) genauso gut passen wie die beste
+    # All positions that fit (almost) as well as the best one
     candidates = [
         (position, value) for position, value in peaks
         if value >= SYNC_AMBIGUOUS_RATIO * best
@@ -180,10 +180,10 @@ def find_alignment(ffmpeg, ffprobe, mkv_file, audio_file):
 
 
 def plan_synced_cut(offset, start_time, end_time, mkv_duration):
-    """Prüft, ob das MKV den gewählten Beat-Ausschnitt abdeckt.
+    """Check whether the MKV covers the chosen beat section.
 
-    Gibt (video_start, None) zurück, oder (None, Begründung).
-    video_start = Zeitpunkt im MKV, an dem der Ausschnitt beginnt.
+    Returns (video_start, None), or (None, reason).
+    video_start = time in the MKV at which the section begins.
     """
     video_start = start_time - offset
     video_end = end_time - offset
@@ -199,17 +199,17 @@ def plan_synced_cut(offset, start_time, end_time, mkv_duration):
 
 
 def choose_cuts(offsets, start_time, end_time, mkv_duration):
-    """Wählt aus den möglichen Positionen die, bei denen das MKV die Bars abdeckt.
+    """Pick the possible positions where the MKV covers the bars.
 
-    Gibt (liste, problem) zurück. Die Liste enthält (offset, video_start),
-    wahrscheinlichste zuerst, höchstens SYNC_MAX_VARIANTS Stück.
+    Returns (list, problem). The list holds (offset, video_start), most
+    likely first, at most SYNC_MAX_VARIANTS entries.
 
-    Bei mehreren gleichwertigen Positionen (Loop) kann der Ton nicht
-    entscheiden. Dann wird nach SYNC_ASSUME_RECORDING_STARTS geraten:
-      "bars": die Aufnahme beginnt dort, wo die gewählten Bars beginnen
-              (kleinster video_start)
-      "beat": die Aufnahme beginnt dort, wo der Beat beginnt
-              (kleinster Versatz)
+    With several equally good positions (loop) the audio can't decide,
+    so SYNC_ASSUME_RECORDING_STARTS is used to guess:
+      "bars": recording starts where the chosen bars start
+              (smallest video_start)
+      "beat": recording starts where the beat starts
+              (smallest offset)
     """
     valid = []
     problems = []
