@@ -1,0 +1,398 @@
+"""Find artwork / video next to the beat and let the user confirm them.
+
+After the beat has been chosen, its folder is searched for image and video
+files. A window with a preview asks "is this the right one?". If there are
+several candidates, the user picks one from a list. "Choose manually" opens
+the normal file selection instead (starting in the beat folder).
+"""
+
+import os
+import shutil
+import tempfile
+import tkinter as tk
+from tkinter import filedialog
+
+from .config import AUTO_FIND_FILES
+from .ffmpeg_tools import (
+    extract_frame,
+    get_media_duration,
+    get_video_resolution,
+)
+from .time_utils import format_time
+
+PREVIEW_WIDTH = 480
+PREVIEW_HEIGHT = 300
+
+# Rows shown in the list before it gets a scrollbar
+LIST_ROWS = 6
+
+
+# ============================================================
+# Helpers
+# ============================================================
+
+def dialog_filetypes(label, extensions):
+    """Filetypes for a file dialog, e.g. ("Audio files", "*.mp3 *.wav ...")."""
+    patterns = " ".join(f"*{ext} *{ext.upper()}" for ext in extensions)
+
+    return [(label, patterns), ("All files", "*.*")]
+
+
+def format_size(num_bytes):
+    size = float(num_bytes)
+
+    for unit in ("B", "KB", "MB"):
+        if size < 1024:
+            return f"{size:.0f} {unit}" if unit == "B" else f"{size:.1f} {unit}"
+
+        size /= 1024
+
+    return f"{size:.1f} GB"
+
+
+def find_candidates(folder, extensions, beat_name):
+    """Files with one of the extensions directly inside `folder`.
+
+    Order: file names that contain the beat name first, then the newest
+    files first. Subfolders (like the output folder) are not searched.
+    """
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        return []
+
+    wanted = tuple(ext.lower() for ext in extensions)
+    beat = beat_name.lower()
+    found = []
+
+    for name in names:
+        if name.startswith((".", "~")):
+            continue
+
+        if not name.lower().endswith(wanted):
+            continue
+
+        path = os.path.join(folder, name)
+
+        try:
+            if not os.path.isfile(path) or os.path.getsize(path) == 0:
+                continue
+
+            modified = os.path.getmtime(path)
+        except OSError:
+            continue
+
+        has_beat_name = beat in name.lower()
+
+        found.append((not has_beat_name, -modified, name.lower(), path))
+
+    found.sort()
+
+    return [item[3] for item in found]
+
+
+# ============================================================
+# Confirmation window
+# ============================================================
+
+class ConfirmDialog:
+
+    def __init__(self, root, ffmpeg, ffprobe, kind, candidates, folder,
+                 allow_skip):
+        self.ffmpeg = ffmpeg
+        self.ffprobe = ffprobe
+        self.kind = kind
+        self.candidates = candidates
+
+        # Closing the window / Escape = choose manually
+        self.result = ("manual", None)
+
+        self.previews = {}
+        self.infos = {}
+        self.errors = {}
+        self.temp_dir = tempfile.mkdtemp(prefix="beatmaker_")
+        self.listbox = None
+
+        noun = "artwork" if kind == "image" else "video"
+        count = len(candidates)
+
+        window = tk.Toplevel(root)
+        self.window = window
+        window.title(f"Type Beat Video Maker - {noun}")
+        window.resizable(False, False)
+        window.protocol("WM_DELETE_WINDOW", self.manual)
+        window.bind("<Escape>", lambda event: self.manual())
+        window.bind("<Return>", lambda event: self.use())
+
+        pad = {"padx": 12, "pady": 6}
+
+        # --- Question ------------------------------------------
+
+        if count == 1:
+            header = (
+                f"Found this {noun} in the beat folder.\n"
+                "Is this the right one?"
+            )
+        else:
+            header = (
+                f"Found {count} {noun} files in the beat folder.\n"
+                "Which one do you want to use?"
+            )
+
+        tk.Label(
+            window, text=header, justify="left", font=("Segoe UI", 10, "bold")
+        ).pack(anchor="w", **pad)
+
+        tk.Label(
+            window, text=folder, fg="gray40", justify="left",
+            wraplength=PREVIEW_WIDTH,
+        ).pack(anchor="w", padx=12)
+
+        # --- List (only if there are several) ------------------
+
+        if count > 1:
+            list_frame = tk.Frame(window)
+            list_frame.pack(fill="x", **pad)
+
+            self.listbox = tk.Listbox(
+                list_frame,
+                height=min(count, LIST_ROWS),
+                width=60,
+                exportselection=False,
+                activestyle="none",
+            )
+
+            for path in candidates:
+                self.listbox.insert("end", os.path.basename(path))
+
+            self.listbox.pack(side="left", fill="x", expand=True)
+
+            if count > LIST_ROWS:
+                scrollbar = tk.Scrollbar(list_frame, command=self.listbox.yview)
+                scrollbar.pack(side="right", fill="y")
+                self.listbox.config(yscrollcommand=scrollbar.set)
+
+            self.listbox.selection_set(0)
+            self.listbox.bind(
+                "<<ListboxSelect>>", lambda event: self.show_selected()
+            )
+            self.listbox.bind("<Double-Button-1>", lambda event: self.use())
+
+        # --- Preview -------------------------------------------
+
+        self.canvas = tk.Canvas(
+            window, width=PREVIEW_WIDTH, height=PREVIEW_HEIGHT,
+            bg="black", highlightthickness=0,
+        )
+        self.canvas.pack(padx=12, pady=(6, 4))
+
+        self.info_label = tk.Label(
+            window, text="", justify="left", fg="gray40",
+            wraplength=PREVIEW_WIDTH,
+        )
+        self.info_label.pack(anchor="w", padx=12, pady=(0, 6))
+
+        # --- Buttons -------------------------------------------
+
+        buttons = tk.Frame(window)
+        buttons.pack(fill="x", padx=12, pady=(6, 12))
+
+        tk.Button(
+            buttons,
+            text="Yes, use this one" if count == 1 else "Use selected",
+            width=16, command=self.use,
+        ).pack(side="right")
+
+        tk.Button(
+            buttons, text="Choose manually...", width=16, command=self.manual
+        ).pack(side="right", padx=(0, 8))
+
+        if allow_skip:
+            tk.Button(
+                buttons, text="No video", width=12, command=self.skip
+            ).pack(side="right", padx=(0, 8))
+
+        self.show(window)
+        self.show_selected()
+
+    # --------------------------------------------------------
+    # Window
+    # --------------------------------------------------------
+
+    def show(self, window):
+        window.update_idletasks()
+
+        x = max(0, (window.winfo_screenwidth() - window.winfo_reqwidth()) // 2)
+        y = max(0, (window.winfo_screenheight() - window.winfo_reqheight()) // 3)
+        window.geometry(f"+{x}+{y}")
+
+        window.lift()
+        window.focus_force()
+
+        if self.listbox is not None:
+            self.listbox.focus_set()
+
+    # --------------------------------------------------------
+    # Preview
+    # --------------------------------------------------------
+
+    def selected_path(self):
+        if self.listbox is None:
+            return self.candidates[0]
+
+        selection = self.listbox.curselection()
+        index = selection[0] if selection else 0
+
+        return self.candidates[index]
+
+    def load_preview(self, path):
+        """Create the preview image and the info line for one file."""
+        info = [os.path.basename(path)]
+        image = None
+        seconds = 0
+
+        # The info line is optional: if reading it fails, the preview is
+        # still tried.
+        try:
+            width, height = get_video_resolution(self.ffprobe, path)
+            info.append(f"{width}x{height}")
+        except Exception:
+            pass
+
+        if self.kind == "video":
+            try:
+                duration = get_media_duration(self.ffprobe, path)
+                info.append(format_time(duration))
+                seconds = duration / 2
+            except Exception:
+                pass
+
+        try:
+            info.append(format_size(os.path.getsize(path)))
+        except OSError:
+            pass
+
+        try:
+            frame_file = os.path.join(
+                self.temp_dir, f"preview_{len(self.previews)}.png"
+            )
+
+            extract_frame(
+                self.ffmpeg, path, seconds, frame_file,
+                PREVIEW_WIDTH, PREVIEW_HEIGHT,
+            )
+
+            # PhotoImage reads the file immediately
+            image = tk.PhotoImage(master=self.window, file=frame_file)
+
+            self.errors[path] = None
+
+        except Exception as error:
+            self.errors[path] = str(error)
+            print(f"No preview for {os.path.basename(path)}: {error}")
+
+        self.previews[path] = image
+        self.infos[path] = "   |   ".join(info)
+
+    def show_selected(self):
+        path = self.selected_path()
+
+        if path not in self.previews:
+            self.load_preview(path)
+
+        image = self.previews[path]
+
+        self.canvas.delete("all")
+
+        if image is not None:
+            self.canvas.create_image(
+                PREVIEW_WIDTH // 2, PREVIEW_HEIGHT // 2, image=image
+            )
+        else:
+            reason = self.errors.get(path)
+            text = "No preview available"
+
+            if reason:
+                text += f"\n\n{reason}"
+
+            self.canvas.create_text(
+                PREVIEW_WIDTH // 2, PREVIEW_HEIGHT // 2,
+                text=text, fill="gray70", width=PREVIEW_WIDTH - 40,
+                justify="center",
+            )
+
+        self.info_label.config(text=self.infos[path])
+
+    # --------------------------------------------------------
+    # Buttons
+    # --------------------------------------------------------
+
+    def use(self):
+        self.result = ("use", self.selected_path())
+        self.window.destroy()
+
+    def manual(self):
+        self.result = ("manual", None)
+        self.window.destroy()
+
+    def skip(self):
+        self.result = ("skip", None)
+        self.window.destroy()
+
+
+def confirm_candidate(root, ffmpeg, ffprobe, kind, candidates, folder,
+                      allow_skip=False):
+    """Show the window. Returns ("use", path), ("manual", None) or ("skip", None)."""
+    dialog = ConfirmDialog(
+        root, ffmpeg, ffprobe, kind, candidates, folder, allow_skip
+    )
+
+    try:
+        root.wait_window(dialog.window)
+    finally:
+        shutil.rmtree(dialog.temp_dir, ignore_errors=True)
+
+    return dialog.result
+
+
+# ============================================================
+# Entry point for main.py
+# ============================================================
+
+def select_file(root, ffmpeg, ffprobe, kind, folder, beat_name,
+                extensions, manual_title, manual_label, allow_skip=False):
+    """Find a file of the given kind next to the beat, or ask for it.
+
+    kind:        "image" or "video" (decides the preview)
+    folder:      the beat's folder
+    allow_skip:  adds a "No video" button (for optional files)
+
+    Returns the file path, or "" if nothing was chosen.
+    """
+    noun = "artwork" if kind == "image" else "video"
+
+    if AUTO_FIND_FILES:
+        candidates = find_candidates(folder, extensions, beat_name)
+
+        if candidates:
+            print(f"\nFound {len(candidates)} {noun} file(s) in the beat folder.")
+
+            action, path = confirm_candidate(
+                root, ffmpeg, ffprobe, kind, candidates, folder, allow_skip
+            )
+
+            if action == "use":
+                return path
+
+            if action == "skip":
+                return ""
+
+            print(f"Select your {noun} manually...")
+        else:
+            print(f"\nNo {noun} file found in the beat folder.")
+
+    return filedialog.askopenfilename(
+        title=manual_title,
+        initialdir=folder,
+        filetypes=dialog_filetypes(manual_label, extensions),
+    )

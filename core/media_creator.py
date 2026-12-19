@@ -127,6 +127,10 @@ def create_normal_video(ffmpeg, image_file, audio_file, output_file):
         ffmpeg, "-y",
         "-loop", "1", "-i", image_file,
         "-i", audio_file,
+        # Explicit streams: the picture always comes from the artwork, even
+        # if the audio file has its own embedded cover image.
+        "-map", "0:v:0",
+        "-map", "1:a:0",
         "-vf", video_filter,
         "-c:v", VIDEO_CODEC,
         "-preset", "medium",

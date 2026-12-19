@@ -7,6 +7,34 @@ import os
 BASE_FOLDER = os.path.dirname(os.path.abspath(__file__))
 
 # ------------------------------------------------------------
+# Input files
+# ------------------------------------------------------------
+# Accepted file types (FFmpeg converts everything; the results are
+# always MP4 / MP3 / JPG, which is what YouTube wants).
+#
+# AUTO_FIND_FILES: after you pick the beat, look for artwork and video
+#                  in the same folder and ask "is this the right one?"
+#                  (with preview). If there are several, you choose.
+#                  False = always use the normal file selection.
+# ------------------------------------------------------------
+
+AUTO_FIND_FILES = True
+
+AUDIO_EXTENSIONS = (
+    ".mp3", ".wav", ".flac", ".m4a", ".aac", ".ogg", ".opus",
+    ".aiff", ".aif", ".wma",
+)
+
+IMAGE_EXTENSIONS = (
+    ".jpg", ".jpeg", ".jfif", ".png", ".webp", ".bmp", ".tif", ".tiff",
+)
+
+VIDEO_EXTENSIONS = (
+    ".mkv", ".mp4", ".mov", ".webm", ".avi", ".m4v",
+    ".ts", ".mts", ".m2ts", ".flv", ".wmv",
+)
+
+# ------------------------------------------------------------
 # Video formats
 # ------------------------------------------------------------
 

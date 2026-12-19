@@ -9,9 +9,9 @@ You give it a finished beat, the artwork and optionally a screen recording with 
 [How to use it](#usage)
 
 ## What it does
-
+- Attempts to localize all the material for your videos automatically in the beat folder.
 - Renders a 1920x1080 video from your artwork and the complete beat.
-- Creates a 1280x720 (resolution can be changed) Thumbnail based on your Artwork (if the image doesn't fit it creates black borders)
+- Creates a 1280x720 (resolution can be changed) | Thumbnail based on your Artwork (if the image doesn't fit it creates black borders).
 - Cuts the Short audio by bars instead of timestamps ("bar 9 to bar 17"), with optional lead-in, lead-out and fade.
 - Crops a vertical 1080x1920 Short from a 16:9 recording. A preview frame with an overlay shows what the crop will include.
 - Aligns the recording with the beat automatically when the beat is audible in it.

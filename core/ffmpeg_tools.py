@@ -62,22 +62,47 @@ def get_media_duration(ffprobe, media_file):
         raise RuntimeError(f"Could not determine the duration of:\n\n{media_file}")
 
 
-def extract_frame(ffmpeg, video_file, seconds, output_png, width):
-    """Save a single video frame as PNG (for the preview)."""
-    command = [
-        ffmpeg, "-y",
-        "-loglevel", "error",
-        "-ss", str(seconds),
+def extract_frame(ffmpeg, video_file, seconds, output_png, width,
+                  max_height=None):
+    """Save a single frame (or an image) as PNG (for the preview).
+
+    With max_height the picture is scaled to fit into width x max_height
+    (keeps the aspect ratio), otherwise it is scaled to the given width.
+    """
+    if max_height:
+        scale = (
+            f"scale={width}:{max_height}:force_original_aspect_ratio=decrease"
+        )
+    else:
+        scale = f"scale={width}:-2"
+
+    # rgb24: plain 8-bit RGB, which Tk can always display (no 16-bit,
+    # palette or transparency surprises).
+    scale += ",format=rgb24"
+
+    command = [ffmpeg, "-y", "-loglevel", "error"]
+
+    # No -ss for still images (seconds = 0): with JPG files FFmpeg then
+    # produces no picture at all.
+    if seconds > 0:
+        command += ["-ss", str(seconds)]
+
+    command += [
         "-i", video_file,
         "-frames:v", "1",
-        "-vf", f"scale={width}:-2",
+        "-vf", scale,
         output_png,
     ]
 
     result = subprocess.run(command, capture_output=True, text=True)
 
     if result.returncode != 0 or not os.path.isfile(output_png):
-        raise RuntimeError("Could not extract a preview frame from the video.")
+        details = (result.stderr or "").strip().splitlines()
+        reason = f": {details[-1]}" if details else ""
+
+        raise RuntimeError(
+            f"Could not extract a preview frame from the file{reason}"
+        )
 
 
 def get_video_resolution(ffprobe, video_file):
@@ -97,7 +122,9 @@ def get_video_resolution(ffprobe, video_file):
         raise RuntimeError("Could not read video resolution.")
 
     try:
-        width, height = result.stdout.strip().split("x")
+        # Use the first line only (some files report more than one stream)
+        first_line = result.stdout.strip().splitlines()[0]
+        width, height = first_line.split("x")[:2]
         return int(width), int(height)
     except Exception:
         raise RuntimeError("Could not determine video resolution.")

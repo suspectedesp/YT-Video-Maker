@@ -14,7 +14,9 @@ from tkinter import filedialog, messagebox
 
 from core.audio_sync import choose_cuts, find_alignment
 from core.beat_info import create_youtube_file, find_shorts_file, get_beat_info
+from core.config import AUDIO_EXTENSIONS, IMAGE_EXTENSIONS, VIDEO_EXTENSIONS
 from core.ffmpeg_tools import find_ffmpeg, get_media_duration
+from core.file_finder import dialog_filetypes, select_file
 from core.media_creator import (
     create_normal_video,
     create_short_from_mkv,
@@ -260,11 +262,7 @@ def main():
     print("\nSelect your beat...")
     audio_file = pick_file(
         "Select your type beat",
-        [
-            ("Audio files", "*.mp3 *.wav *.m4a *.flac"),
-            ("MP3 files", "*.mp3"),
-            ("All files", "*.*"),
-        ],
+        dialog_filetypes("Audio files", AUDIO_EXTENSIONS),
     )
     if not audio_file:
         report_cancel("No beat selected.")
@@ -288,36 +286,35 @@ def main():
 
     print(f"Beat length: {format_time(audio_duration)}")
 
+    # The beat's folder is searched for artwork and video
+    beat_folder = os.path.dirname(audio_file)
+
     # --- Artwork ---------------------------------------------
 
-    print("\nSelect your artwork...")
-    image_file = pick_file(
-        "Select your artwork",
-        [
-            ("Image files", "*.jpg *.jpeg *.png *.webp"),
-            ("JPG files", "*.jpg *.jpeg"),
-            ("PNG files", "*.png"),
-            ("All files", "*.*"),
-        ],
+    image_file = select_file(
+        root, ffmpeg, ffprobe, "image", beat_folder, beat_name,
+        IMAGE_EXTENSIONS, "Select your artwork", "Image files",
     )
     if not image_file:
         report_cancel("No artwork selected.")
         return
 
-    # --- MKV (optional) --------------------------------------
+    print(f"Artwork: {image_file}")
 
-    print("\nSelect your MKV...")
-    mkv_file = pick_file(
-        "Select MKV for Short  (Cancel = no Short video)",
-        [
-            ("MKV video", "*.mkv"),
-            ("Video files", "*.mkv *.mp4 *.mov *.webm"),
-            ("All files", "*.*"),
-        ],
+    # --- Video for the Short (optional) ----------------------
+
+    mkv_file = select_file(
+        root, ffmpeg, ffprobe, "video", beat_folder, beat_name,
+        VIDEO_EXTENSIONS,
+        "Select video for Short  (Cancel = no Short video)",
+        "Video files",
+        allow_skip=True,
     )
 
-    if not mkv_file:
-        print("No MKV selected. Only the Short MP3 will be created.")
+    if mkv_file:
+        print(f"Video: {mkv_file}")
+    else:
+        print("No video selected. Only the Short MP3 will be created.")
 
     # --- shorts.txt (only prompts if not next to the script) ---
 
