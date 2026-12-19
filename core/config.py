@@ -131,20 +131,35 @@ SYNC_MIN_CONFIDENCE = 0.30
 SYNC_AMBIGUOUS_RATIO = 0.95
 SYNC_MAX_VARIANTS = 3
 
-""" 
 # ------------------------------------------------------------
-# Youtube Description
+# YouTube Description
+# ------------------------------------------------------------
+# YOUTUBE.txt im Ausgabeordner wird so zusammengesetzt:
+#
+#     BEFORE_TIMESTAMPS
+#     <Inhalt von shorts.txt>      (der Timestamps-Teil)
+#     AFTER_TIMESTAMPS
+#
+# Leere Texte werden übersprungen. Zwischen den Teilen steht
+# jeweils eine Leerzeile.
+#
+# In allen drei Teilen wird BEATNAME durch den Namen des Beats
+# ersetzt (aus dem Dateinamen).
+#
+# Ein Text steht zwischen den dreifachen Anführungszeichen und darf
+# mehrere Zeilen haben. Beispiel:
+#
+# BEFORE_TIMESTAMPS = """
+# BEATNAME | Free Type Beat
+# Kostenlos nutzen mit Credit: prod. by DEINNAME
+# """
 # ------------------------------------------------------------
 
-
-before_timestamps = 
+BEFORE_TIMESTAMPS = """
+Example text before timestamps
+yea
 """
 
+AFTER_TIMESTAMPS = """
+Example text after timestamps
 """
-
-after_timestamps =
-"""
-
-"""
-
- """

@@ -4,7 +4,7 @@ import os
 import re
 from tkinter import filedialog
 
-from .config import BASE_FOLDER
+from .config import AFTER_TIMESTAMPS, BASE_FOLDER, BEFORE_TIMESTAMPS
 
 
 def get_beat_info(audio_file):
@@ -99,12 +99,31 @@ def find_shorts_file():
     return shorts_file
 
 
-def create_youtube_file(shorts_file, output_folder, beat_name):
-    """Kopiert shorts_file nach YOUTUBE.txt und ersetzt BEATNAME."""
-    with open(shorts_file, "r", encoding="utf-8") as file:
-        text = file.read()
+def build_youtube_text(timestamps_text, beat_name):
+    """Setzt die YouTube-Beschreibung zusammen: davor + Timestamps + danach."""
+    parts = [
+        BEFORE_TIMESTAMPS.strip("\r\n"),
+        timestamps_text.strip("\r\n"),
+        AFTER_TIMESTAMPS.strip("\r\n"),
+    ]
 
-    text = text.replace("BEATNAME", beat_name)
+    # Teile, die nur aus Leerraum bestehen, werden übersprungen
+    parts = [part for part in parts if part.strip()]
+
+    text = "\n\n".join(parts) + "\n"
+
+    return text.replace("BEATNAME", beat_name)
+
+
+def create_youtube_file(shorts_file, output_folder, beat_name):
+    """Erzeugt YOUTUBE.txt: BEFORE_TIMESTAMPS + shorts.txt + AFTER_TIMESTAMPS.
+
+    BEATNAME wird in allen Teilen durch den Beat-Namen ersetzt.
+    """
+    with open(shorts_file, "r", encoding="utf-8") as file:
+        timestamps_text = file.read()
+
+    text = build_youtube_text(timestamps_text, beat_name)
 
     youtube_file = os.path.join(output_folder, "YOUTUBE.txt")
 
