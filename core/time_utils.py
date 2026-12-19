@@ -1,4 +1,6 @@
-"""Zeit-Eingabe und -Formatierung (min:sek)."""
+"""Zeit-Eingabe, -Formatierung und Umrechnung zwischen Bars und Sekunden."""
+
+from .config import BAR_OFFSET_SECONDS, BEATS_PER_BAR
 
 
 def parse_time(time_string):
@@ -26,3 +28,17 @@ def format_time(seconds):
     remaining = seconds % 60
 
     return f"{minutes}:{remaining:05.2f}"
+
+
+def bar_to_seconds(bar, bpm):
+    """Zeitpunkt, an dem ein Bar beginnt (Bar 1 = Anfang des Beats)."""
+    seconds_per_bar = BEATS_PER_BAR * 60.0 / bpm
+
+    return (bar - 1) * seconds_per_bar + BAR_OFFSET_SECONDS
+
+
+def seconds_to_bar(seconds, bpm):
+    """Umkehrung von bar_to_seconds (Ergebnis kann Nachkommastellen haben)."""
+    seconds_per_bar = BEATS_PER_BAR * 60.0 / bpm
+
+    return (seconds - BAR_OFFSET_SECONDS) / seconds_per_bar + 1

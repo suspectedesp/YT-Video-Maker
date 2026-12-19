@@ -1,4 +1,4 @@
-"""Beat-Name aus dem Dateinamen lesen und YOUTUBE.txt erzeugen."""
+"""Beat-Infos aus dem Dateinamen lesen und YOUTUBE.txt erzeugen."""
 
 import os
 import re
@@ -7,13 +7,15 @@ from tkinter import filedialog
 from .config import BASE_FOLDER
 
 
-def get_beat_name(audio_file):
-    """Liest den Beat-Namen aus dem Dateinamen.
+def get_beat_info(audio_file):
+    """Liest Name, BPM und Key aus dem Dateinamen.
 
     Erlaubte Formate:
         beatname 140 Fmin
         beatname Fmin 140
         beatname 140bpm Fmin
+
+    Gibt (name, bpm, key) zurück.
     """
     filename = os.path.splitext(os.path.basename(audio_file))[0]
     parts = filename.split()
@@ -28,17 +30,22 @@ def get_beat_name(audio_file):
             "MyBeat 140bpm Fmin"
         )
 
+    bpm_with_suffix = re.fullmatch(r"(\d+)bpm", parts[-2], re.IGNORECASE)
+
     # beatname 140bpm Fmin
-    if re.fullmatch(r"\d+bpm", parts[-2], re.IGNORECASE):
-        beat_name_parts = parts[:-2]
+    if bpm_with_suffix:
+        bpm = int(bpm_with_suffix.group(1))
+        key = parts[-1]
 
     # beatname 140 Fmin
     elif parts[-2].isdigit():
-        beat_name_parts = parts[:-2]
+        bpm = int(parts[-2])
+        key = parts[-1]
 
     # beatname Fmin 140
     elif parts[-1].isdigit():
-        beat_name_parts = parts[:-2]
+        bpm = int(parts[-1])
+        key = parts[-2]
 
     else:
         raise ValueError(
@@ -49,10 +56,20 @@ def get_beat_name(audio_file):
             "beatname 140bpm KEY"
         )
 
+    if bpm <= 0:
+        raise ValueError("The BPM in the filename must be above 0.")
+
+    beat_name_parts = parts[:-2]
+
     if not beat_name_parts:
         raise ValueError("Could not determine the beat name.")
 
-    return " ".join(beat_name_parts)
+    return " ".join(beat_name_parts), bpm, key
+
+
+def get_beat_name(audio_file):
+    """Nur der Beat-Name (siehe get_beat_info)."""
+    return get_beat_info(audio_file)[0]
 
 
 def find_shorts_file():
@@ -82,10 +99,8 @@ def find_shorts_file():
     return shorts_file
 
 
-def create_youtube_file(output_folder, beat_name):
-    """Kopiert shorts.txt nach YOUTUBE.txt und ersetzt BEATNAME."""
-    shorts_file = find_shorts_file()
-
+def create_youtube_file(shorts_file, output_folder, beat_name):
+    """Kopiert shorts_file nach YOUTUBE.txt und ersetzt BEATNAME."""
     with open(shorts_file, "r", encoding="utf-8") as file:
         text = file.read()
 

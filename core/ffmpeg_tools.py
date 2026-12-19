@@ -1,4 +1,4 @@
-"""FFmpeg / FFprobe finden, ausführen und Mediendaten auslesen."""
+"""FFmpeg / FFprobe: Programme finden, ausführen und Mediendaten auslesen."""
 
 import os
 import subprocess
@@ -60,6 +60,24 @@ def get_media_duration(ffprobe, media_file):
         return float(result.stdout.strip())
     except ValueError:
         raise RuntimeError(f"Could not determine the duration of:\n\n{media_file}")
+
+
+def extract_frame(ffmpeg, video_file, seconds, output_png, width):
+    """Speichert ein einzelnes Bild aus dem Video als PNG (für die Vorschau)."""
+    command = [
+        ffmpeg, "-y",
+        "-loglevel", "error",
+        "-ss", str(seconds),
+        "-i", video_file,
+        "-frames:v", "1",
+        "-vf", f"scale={width}:-2",
+        output_png,
+    ]
+
+    result = subprocess.run(command, capture_output=True, text=True)
+
+    if result.returncode != 0 or not os.path.isfile(output_png):
+        raise RuntimeError("Could not extract a preview frame from the video.")
 
 
 def get_video_resolution(ffprobe, video_file):

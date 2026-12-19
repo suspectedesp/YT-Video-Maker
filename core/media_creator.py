@@ -1,5 +1,7 @@
 """Erzeugt die drei Medien-Dateien: normales Video, Short-MP3, Short-Video."""
 
+from collections import namedtuple
+
 from .config import (
     NORMAL_WIDTH, NORMAL_HEIGHT,
     SHORT_WIDTH, SHORT_HEIGHT,
@@ -9,6 +11,17 @@ from .config import (
 )
 from .ffmpeg_tools import run_command, get_media_duration, get_video_resolution
 from .time_utils import format_time
+
+
+# scale_filter:  FFmpeg-Skalierung vor dem Crop
+# scaled_width/height: Größe des Videos nach der Skalierung (für die Vorschau)
+# x, y:          linke obere Ecke des 9:16 Ausschnitts im skalierten Video
+# horizontal:    True = Ausschnitt wird seitlich verschoben (Position wirkt),
+#                False = Quelle ist zu schmal, es wird oben/unten gecroppt
+ShortCrop = namedtuple(
+    "ShortCrop",
+    "scale_filter scaled_width scaled_height x y horizontal",
+)
 
 
 def create_normal_video(ffmpeg, image_file, audio_file, output_file):
@@ -61,36 +74,54 @@ def create_short_mp3(ffmpeg, audio_file, output_file, start_time, end_time):
     run_command(command)
 
 
-def build_short_crop_filter(source_width, source_height):
-    """Berechnet den FFmpeg-Filter für den 9:16 Ausschnitt."""
-    scale_factor = SHORT_HEIGHT / source_height
-    scaled_width = source_width * scale_factor
-    extra_width = scaled_width - SHORT_WIDTH
+def get_short_crop(source_width, source_height, crop_position=SHORT_CROP_POSITION):
+    """Berechnet den 9:16 Ausschnitt (wird für Vorschau UND Rendering benutzt)."""
+    scaled_width = source_width * SHORT_HEIGHT / source_height
+
+    # scale=-2:... rundet die Breite auf eine gerade Zahl.
+    # Wir rechnen mit dem abgerundeten Wert, damit der Crop nie über den Rand geht.
+    usable_width = int(scaled_width) // 2 * 2
+    extra_width = usable_width - SHORT_WIDTH
 
     # Quelle ist breit genug -> horizontal croppen
     if extra_width >= 0:
-        center_crop_x = extra_width / 2
-        crop_x = center_crop_x + SHORT_CROP_POSITION * center_crop_x
-        crop_x = max(0, min(crop_x, extra_width))
+        center_x = extra_width / 2
+        crop_x = center_x + crop_position * center_x
+        crop_x = int(max(0, min(crop_x, extra_width)))
 
-        return (
-            f"scale=-2:{SHORT_HEIGHT},"
-            f"crop={SHORT_WIDTH}:{SHORT_HEIGHT}:{int(crop_x)}:0"
+        return ShortCrop(
+            f"scale=-2:{SHORT_HEIGHT}",
+            scaled_width, SHORT_HEIGHT,
+            crop_x, 0,
+            True,
         )
 
-    # Quelle ist zu schmal -> vertikal croppen
-    scale_factor = SHORT_WIDTH / source_width
-    scaled_height = source_height * scale_factor
-    extra_height = scaled_height - SHORT_HEIGHT
-    crop_y = extra_height / 2
+    # Quelle ist zu schmal -> vertikal croppen (immer mittig)
+    scaled_height = source_height * SHORT_WIDTH / source_width
+    usable_height = int(scaled_height) // 2 * 2
+    extra_height = max(0, usable_height - SHORT_HEIGHT)
+    crop_y = extra_height // 2
 
-    return (
-        f"scale={SHORT_WIDTH}:-2,"
-        f"crop={SHORT_WIDTH}:{SHORT_HEIGHT}:0:{int(crop_y)}"
+    return ShortCrop(
+        f"scale={SHORT_WIDTH}:-2",
+        SHORT_WIDTH, scaled_height,
+        0, crop_y,
+        False,
     )
 
 
-def create_short_from_mkv(ffmpeg, ffprobe, mkv_file, output_file):
+def build_short_crop_filter(source_width, source_height, crop_position=SHORT_CROP_POSITION):
+    """Der komplette FFmpeg-Filter für den Short."""
+    crop = get_short_crop(source_width, source_height, crop_position)
+
+    return (
+        f"{crop.scale_filter},"
+        f"crop={SHORT_WIDTH}:{SHORT_HEIGHT}:{crop.x}:{crop.y}"
+    )
+
+
+def create_short_from_mkv(ffmpeg, ffprobe, mkv_file, output_file,
+                          crop_position=SHORT_CROP_POSITION):
     """1080x1920 Short aus dem kompletten MKV (ohne Ton, kein Trimmen)."""
     mkv_duration = get_media_duration(ffprobe, mkv_file)
 
@@ -101,9 +132,11 @@ def create_short_from_mkv(ffmpeg, ffprobe, mkv_file, output_file):
     source_width, source_height = get_video_resolution(ffprobe, mkv_file)
     print(f"Source resolution: {source_width}x{source_height}")
 
-    video_filter = build_short_crop_filter(source_width, source_height)
+    video_filter = build_short_crop_filter(
+        source_width, source_height, crop_position
+    )
 
-    print(f"Crop position: {SHORT_CROP_POSITION}")
+    print(f"Crop position: {crop_position}")
     print(f"Video filter: {video_filter}")
 
     # Nur Video, kein MKV-Ton.
