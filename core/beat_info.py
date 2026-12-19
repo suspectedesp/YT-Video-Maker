@@ -4,7 +4,13 @@ import os
 import re
 from tkinter import filedialog
 
-from .config import AFTER_TIMESTAMPS, BASE_FOLDER, BEFORE_TIMESTAMPS
+from .config import (
+    AFTER_TIMESTAMPS,
+    BASE_FOLDER,
+    BEFORE_TIMESTAMPS,
+    YOUTUBE_MAX_DESCRIPTION,
+    YOUTUBE_MAX_HASHTAGS,
+)
 
 
 def get_beat_info(audio_file):
@@ -115,10 +121,47 @@ def build_youtube_text(timestamps_text, beat_name):
     return text.replace("BEATNAME", beat_name)
 
 
+def check_youtube_text(text):
+    """Check the description against YouTube's limits.
+
+    Returns a list of warnings (empty = everything is fine).
+    """
+    warnings = []
+
+    length = len(text.strip())
+
+    if length > YOUTUBE_MAX_DESCRIPTION:
+        warnings.append(
+            f"The description has {length} characters, YouTube allows "
+            f"{YOUTUBE_MAX_DESCRIPTION} ({length - YOUTUBE_MAX_DESCRIPTION} "
+            "too many). Shorten the texts in config.py or shorts.txt."
+        )
+
+    hashtags = re.findall(r"#\w+", text)
+
+    if len(hashtags) > YOUTUBE_MAX_HASHTAGS:
+        warnings.append(
+            f"The description has {len(hashtags)} hashtags. With more than "
+            f"{YOUTUBE_MAX_HASHTAGS}, YouTube ignores all of them."
+        )
+
+    angle_brackets = [char for char in "<>" if char in text]
+
+    if angle_brackets:
+        warnings.append(
+            f"The description contains {' and '.join(angle_brackets)}. "
+            "YouTube may reject these characters, so better remove them."
+        )
+
+    return warnings
+
+
 def create_youtube_file(shorts_file, output_folder, beat_name):
     """Create YOUTUBE.txt: BEFORE_TIMESTAMPS + shorts.txt + AFTER_TIMESTAMPS.
 
     BEATNAME is replaced with the beat name in all parts.
+
+    Returns (path of YOUTUBE.txt, list of limit warnings).
     """
     with open(shorts_file, "r", encoding="utf-8") as file:
         timestamps_text = file.read()
@@ -130,4 +173,4 @@ def create_youtube_file(shorts_file, output_folder, beat_name):
     with open(youtube_file, "w", encoding="utf-8") as file:
         file.write(text)
 
-    return youtube_file
+    return youtube_file, check_youtube_text(text)

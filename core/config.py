@@ -203,6 +203,21 @@ SYNC_AMBIGUOUS_RATIO = 0.95
 SYNC_MAX_VARIANTS = 3
 
 # ------------------------------------------------------------
+# YouTube limits
+# ------------------------------------------------------------
+# When YOUTUBE.txt is created, the text is checked against these limits.
+# If one is exceeded, a warning is shown at the end (the file is created
+# anyway).
+#
+# YOUTUBE_MAX_DESCRIPTION: max. characters in the description
+# YOUTUBE_MAX_HASHTAGS:    with more hashtags than this, YouTube ignores
+#                          all of them
+# ------------------------------------------------------------
+
+YOUTUBE_MAX_DESCRIPTION = 5000
+YOUTUBE_MAX_HASHTAGS = 60
+
+# ------------------------------------------------------------
 # YouTube description
 # ------------------------------------------------------------
 # YOUTUBE.txt in the output folder is assembled as:

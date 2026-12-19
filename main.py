@@ -174,7 +174,7 @@ def try_synced_short(ffmpeg, ffprobe, mkv_file, audio_file, output_file,
 def show_summary(output_folder, normal_output, short_mp3_output,
                  short_video_output, has_short_video, youtube_file,
                  thumbnail_output, settings, synced_files, sync_note,
-                 sync_problem, timer):
+                 sync_problem, timer, youtube_warnings):
     bars_text = (
         f"bar {settings['start_bar']:g} -> bar {settings['end_bar']:g}"
     )
@@ -200,6 +200,18 @@ def show_summary(output_folder, normal_output, short_mp3_output,
         print(f"\nAuto-align: not possible - {sync_problem}")
 
     print(f"\nYouTube text:\n{youtube_file}")
+
+    warning_text = ""
+
+    if youtube_warnings:
+        warning_text = (
+            "ATTENTION - YouTube limits (YOUTUBE.txt):\n"
+            + "\n".join(f"- {warning}" for warning in youtube_warnings)
+            + "\n\n"
+        )
+
+        print(f"\n{warning_text.rstrip()}")
+
     print(f"\nThumbnail:\n{thumbnail_output}")
 
     if SHOW_TIMING:
@@ -207,7 +219,8 @@ def show_summary(output_folder, normal_output, short_mp3_output,
 
     text = (
         "Everything has been created.\n\n"
-        f"Folder:\n{output_folder}\n\n"
+        + warning_text
+        + f"Folder:\n{output_folder}\n\n"
         f"Normal video:\n{os.path.basename(normal_output)}\n\n"
         f"Thumbnail:\n{os.path.basename(thumbnail_output)}\n\n"
         f"Short MP3 ({bars_text}):\n{os.path.basename(short_mp3_output)}"
@@ -394,7 +407,7 @@ def main():
 
     try:
         with timer.step("YOUTUBE.txt"):
-            youtube_file = create_youtube_file(
+            youtube_file, youtube_warnings = create_youtube_file(
                 shorts_file, output_folder, beat_name
             )
     except Exception as error:
@@ -478,7 +491,7 @@ def main():
         output_folder, normal_output, short_mp3_output,
         short_video_output, has_short_video, youtube_file,
         thumbnail_output, settings, synced_files, sync_note, sync_problem,
-        timer,
+        timer, youtube_warnings,
     )
 
 
