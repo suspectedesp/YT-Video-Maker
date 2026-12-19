@@ -11,6 +11,7 @@ from .config import (
     THUMBNAIL_MODE, THUMBNAIL_MAX_BYTES,
     VIDEO_CODEC, AUDIO_CODEC,
     CRF, AUDIO_BITRATE,
+    STILL_FPS, STILL_PRESET,
     FADE_IN_MS, FADE_OUT_MS,
     SHORT_CROP_POSITION,
 )
@@ -117,6 +118,7 @@ def create_thumbnail(ffmpeg, image_file, output_file):
 def create_normal_video(ffmpeg, image_file, audio_file, output_file):
     """1920x1080 video from artwork + the full beat."""
     print("\nCreating 1920x1080 video...")
+    print(f"Still image at {STILL_FPS:g} fps ({STILL_PRESET})")
 
     video_filter = (
         f"scale={NORMAL_WIDTH}:{NORMAL_HEIGHT}:force_original_aspect_ratio=decrease,"
@@ -125,7 +127,8 @@ def create_normal_video(ffmpeg, image_file, audio_file, output_file):
 
     command = [
         ffmpeg, "-y",
-        "-loop", "1", "-i", image_file,
+        # -framerate is the frame rate of the looped image = of the video
+        "-loop", "1", "-framerate", str(STILL_FPS), "-i", image_file,
         "-i", audio_file,
         # Explicit streams: the picture always comes from the artwork, even
         # if the audio file has its own embedded cover image.
@@ -133,7 +136,8 @@ def create_normal_video(ffmpeg, image_file, audio_file, output_file):
         "-map", "1:a:0",
         "-vf", video_filter,
         "-c:v", VIDEO_CODEC,
-        "-preset", "medium",
+        "-tune", "stillimage",
+        "-preset", STILL_PRESET,
         "-crf", str(CRF),
         "-c:a", AUDIO_CODEC,
         "-b:a", AUDIO_BITRATE,

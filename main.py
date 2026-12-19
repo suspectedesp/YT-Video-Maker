@@ -14,7 +14,12 @@ from tkinter import filedialog, messagebox
 
 from core.audio_sync import choose_cuts, find_alignment
 from core.beat_info import create_youtube_file, find_shorts_file, get_beat_info
-from core.config import AUDIO_EXTENSIONS, IMAGE_EXTENSIONS, VIDEO_EXTENSIONS
+from core.config import (
+    ALWAYS_CREATE_FULL_SHORT,
+    AUDIO_EXTENSIONS,
+    IMAGE_EXTENSIONS,
+    VIDEO_EXTENSIONS,
+)
 from core.ffmpeg_tools import find_ffmpeg, get_media_duration
 from core.file_finder import dialog_filetypes, select_file
 from core.media_creator import (
@@ -25,7 +30,7 @@ from core.media_creator import (
     create_thumbnail,
 )
 from core.settings_dialog import ask_settings
-from core.time_utils import format_time, seconds_to_bar
+from core.time_utils import StepTimer, format_time, seconds_to_bar
 
 
 # ============================================================
@@ -74,7 +79,7 @@ def alt_path(output_file, number):
 
 
 def try_synced_short(ffmpeg, ffprobe, mkv_file, audio_file, output_file,
-                     settings, bpm):
+                     settings, bpm, timer):
     """Try to align the short video with the beat automatically.
 
     Returns (files, note, problem):
@@ -91,7 +96,10 @@ def try_synced_short(ffmpeg, ffprobe, mkv_file, audio_file, output_file,
     end_time = settings["end_time"]
 
     try:
-        offsets, message = find_alignment(ffmpeg, ffprobe, mkv_file, audio_file)
+        with timer.step("Auto-align: audio analysis"):
+            offsets, message = find_alignment(
+                ffmpeg, ffprobe, mkv_file, audio_file
+            )
 
         if not offsets:
             return [], None, message
@@ -112,11 +120,18 @@ def try_synced_short(ffmpeg, ffprobe, mkv_file, audio_file, output_file,
 
             print(f"\nVariant {index + 1}: {describe_offset(offset, bpm)}")
 
-            create_synced_short(
-                ffmpeg, ffprobe, mkv_file, audio_file, path,
-                video_start, start_time, end_time - start_time,
-                settings["crop_position"],
+            label = (
+                "Aligned Short video"
+                if len(cuts) == 1
+                else f"Aligned Short video (variant {index + 1})"
             )
+
+            with timer.step(label):
+                create_synced_short(
+                    ffmpeg, ffprobe, mkv_file, audio_file, path,
+                    video_start, start_time, end_time - start_time,
+                    settings["crop_position"],
+                )
 
             files.append((path, offset, video_start))
 
@@ -156,10 +171,9 @@ def try_synced_short(ffmpeg, ffprobe, mkv_file, audio_file, output_file,
 
 
 def show_summary(output_folder, normal_output, short_mp3_output,
-                 short_video_output, youtube_file, thumbnail_output,
-                 settings, synced_files, sync_note, sync_problem):
-    has_short_video = os.path.isfile(short_video_output)
-
+                 short_video_output, has_short_video, youtube_file,
+                 thumbnail_output, settings, synced_files, sync_note,
+                 sync_problem, timer):
     bars_text = (
         f"bar {settings['start_bar']:g} -> bar {settings['end_bar']:g}"
     )
@@ -186,6 +200,7 @@ def show_summary(output_folder, normal_output, short_mp3_output,
 
     print(f"\nYouTube text:\n{youtube_file}")
     print(f"\nThumbnail:\n{thumbnail_output}")
+    print(f"\nTime per step:\n{timer.summary()}")
 
     text = (
         "Everything has been created.\n\n"
@@ -221,6 +236,8 @@ def show_summary(output_folder, normal_output, short_mp3_output,
             "Align the Short video and the Short MP3 yourself in DaVinci "
             "Resolve."
         )
+
+    text += f"\n\nTime per step:\n{timer.summary()}"
 
     messagebox.showinfo("Finished", text)
 
@@ -366,10 +383,16 @@ def main():
     synced_output = os.path.join(output_folder, f"{beat_name}_SHORT_VIDEO_SYNCED.mp4")
     thumbnail_output = os.path.join(output_folder, f"{beat_name}_THUMBNAIL.jpg")
 
+    # Time measurement starts here, after all inputs have been given
+    timer = StepTimer()
+
     # --- YOUTUBE.txt -----------------------------------------
 
     try:
-        youtube_file = create_youtube_file(shorts_file, output_folder, beat_name)
+        with timer.step("YOUTUBE.txt"):
+            youtube_file = create_youtube_file(
+                shorts_file, output_folder, beat_name
+            )
     except Exception as error:
         messagebox.showerror("YOUTUBE.txt Error", str(error))
         return
@@ -377,7 +400,8 @@ def main():
     # --- Thumbnail -------------------------------------------
 
     try:
-        create_thumbnail(ffmpeg, image_file, thumbnail_output)
+        with timer.step("Thumbnail"):
+            create_thumbnail(ffmpeg, image_file, thumbnail_output)
     except Exception as error:
         messagebox.showerror("Thumbnail Error", str(error))
         return
@@ -385,7 +409,8 @@ def main():
     # --- Normal video ----------------------------------------
 
     try:
-        create_normal_video(ffmpeg, image_file, audio_file, normal_output)
+        with timer.step("Normal video"):
+            create_normal_video(ffmpeg, image_file, audio_file, normal_output)
     except Exception as error:
         messagebox.showerror("Normal Video Error", str(error))
         return
@@ -393,24 +418,15 @@ def main():
     # --- Short MP3 -------------------------------------------
 
     try:
-        create_short_mp3(ffmpeg, audio_file, short_mp3_output, start_time, end_time)
+        with timer.step("Short MP3"):
+            create_short_mp3(
+                ffmpeg, audio_file, short_mp3_output, start_time, end_time
+            )
     except Exception as error:
         messagebox.showerror("Short MP3 Error", str(error))
         return
 
-    # --- Short video from MKV --------------------------------
-
-    if mkv_file:
-        try:
-            create_short_from_mkv(
-                ffmpeg, ffprobe, mkv_file, short_video_output,
-                settings["crop_position"],
-            )
-        except Exception as error:
-            messagebox.showerror("Short Video Error", str(error))
-            return
-
-    # --- Auto-align (only if the beat is audible in the MKV) ---
+    # --- Auto-align first (only if the beat is audible in the MKV) ---
 
     synced_files = []
     sync_note = None
@@ -418,11 +434,37 @@ def main():
 
     if mkv_file:
         synced_files, sync_note, sync_problem = try_synced_short(
-            ffmpeg, ffprobe, mkv_file, audio_file, synced_output, settings, bpm
+            ffmpeg, ffprobe, mkv_file, audio_file, synced_output, settings,
+            bpm, timer,
         )
 
         if sync_problem:
             print(f"\nAuto-align skipped: {sync_problem}")
+
+    # --- Full-length Short without audio ---------------------
+    # Only needed if the alignment didn't work (manual alignment in
+    # DaVinci), or if ALWAYS_CREATE_FULL_SHORT is on in config.py.
+
+    has_short_video = False
+
+    if mkv_file:
+        if synced_files and not ALWAYS_CREATE_FULL_SHORT:
+            print(
+                "\nFull-length Short without audio skipped: the aligned "
+                "Short replaces it (ALWAYS_CREATE_FULL_SHORT in config.py)."
+            )
+        else:
+            try:
+                with timer.step("Short video (full length, no audio)"):
+                    create_short_from_mkv(
+                        ffmpeg, ffprobe, mkv_file, short_video_output,
+                        settings["crop_position"],
+                    )
+
+                has_short_video = True
+            except Exception as error:
+                messagebox.showerror("Short Video Error", str(error))
+                return
 
     # --- Done ------------------------------------------------
 
@@ -430,8 +472,9 @@ def main():
 
     show_summary(
         output_folder, normal_output, short_mp3_output,
-        short_video_output, youtube_file, thumbnail_output, settings,
-        synced_files, sync_note, sync_problem,
+        short_video_output, has_short_video, youtube_file,
+        thumbnail_output, settings, synced_files, sync_note, sync_problem,
+        timer,
     )
 
 

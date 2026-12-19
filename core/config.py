@@ -73,6 +73,22 @@ CRF = 18
 AUDIO_BITRATE = "320k"
 
 # ------------------------------------------------------------
+# Normal video (still image + beat)
+# ------------------------------------------------------------
+# The picture never changes, so there is no need to encode 25 identical
+# frames per second. A low frame rate is much faster (about 4x in a test)
+# and gives a smaller file. YouTube accepts such videos without problems.
+#
+# STILL_FPS:    frames per second of the normal video (25 = as before)
+# STILL_PRESET: x264 speed preset (veryfast, fast, medium, slow ...).
+#               The image is static, so a fast preset costs no visible
+#               quality.
+# ------------------------------------------------------------
+
+STILL_FPS = 2
+STILL_PRESET = "veryfast"
+
+# ------------------------------------------------------------
 # Bars
 # ------------------------------------------------------------
 # Start and end of the short MP3 are given in bars. Bar 1 starts at 0:00.
@@ -156,8 +172,18 @@ SHORT_CROP_POSITION = 0.0
 #     "bars" = at the chosen start bar (the MKV is the clip for the short)
 #     "beat" = at the start of the beat (recording ran from bar 1)
 #   The other options are rendered as additional (ALT) variants.
+#
+# ALWAYS_CREATE_FULL_SHORT:
+#   The alignment is tried first. If it works, the aligned Short (cut to
+#   your bars, with beat audio) replaces the full-length Short without
+#   audio, which saves a whole video encode. If the alignment is not
+#   possible, the full-length Short is created as before (for manual
+#   alignment in DaVinci).
+#     False = full-length Short only if the alignment didn't work
+#     True  = always create it as well (slower)
 # ------------------------------------------------------------
 
+ALWAYS_CREATE_FULL_SHORT = False
 SYNC_ASSUME_RECORDING_STARTS = "bars"
 SYNC_SAMPLE_RATE = 8000
 SYNC_SILENCE_RMS = 0.001
