@@ -6,7 +6,14 @@ import tempfile
 import tkinter as tk
 from tkinter import messagebox
 
-from .config import BEATS_PER_BAR, SHORT_CROP_POSITION, SHORT_HEIGHT, SHORT_WIDTH
+from .config import (
+    BEATS_PER_BAR,
+    LEAD_IN_BARS,
+    LEAD_OUT_BARS,
+    SHORT_CROP_POSITION,
+    SHORT_HEIGHT,
+    SHORT_WIDTH,
+)
 from .ffmpeg_tools import (
     extract_frame,
     get_media_duration,
@@ -74,13 +81,19 @@ class SettingsDialog:
         self.start_var = tk.StringVar(value="1")
         self.end_var = tk.StringVar(value=str(default_end))
 
-        tk.Label(bars_frame, text="Start bar:").grid(
+        tk.Label(
+            bars_frame,
+            text="Chorus bar:" if LEAD_IN_BARS else "Start bar:",
+        ).grid(
             row=0, column=0, sticky="e", padx=(12, 4), pady=6
         )
         self.start_entry = tk.Entry(bars_frame, textvariable=self.start_var, width=8)
         self.start_entry.grid(row=0, column=1, sticky="w", pady=6)
 
-        tk.Label(bars_frame, text="End bar:").grid(
+        tk.Label(
+            bars_frame,
+            text="Chorus end bar:" if LEAD_OUT_BARS else "End bar:",
+        ).grid(
             row=0, column=2, sticky="e", padx=(20, 4), pady=6
         )
         tk.Entry(bars_frame, textvariable=self.end_var, width=8).grid(
@@ -99,6 +112,16 @@ class SettingsDialog:
             text=(
                 "The cut runs from the start of the start bar to the start "
                 "of the end bar.  Example: bar 9 -> 17 = 8 bars."
+                + (
+                    f"\nThe Short starts {LEAD_IN_BARS:g} bar(s) before the "
+                    "chorus bar (LEAD_IN_BARS in config.py)."
+                    if LEAD_IN_BARS else ""
+                )
+                + (
+                    f"\nThe Short ends {LEAD_OUT_BARS:g} bar(s) after the "
+                    "end bar (LEAD_OUT_BARS in config.py)."
+                    if LEAD_OUT_BARS else ""
+                )
             ),
             justify="left", fg="gray40", wraplength=PREVIEW_WIDTH - 20,
         ).grid(row=2, column=0, columnspan=4, sticky="w", padx=12, pady=(0, 8))
@@ -264,52 +287,104 @@ class SettingsDialog:
     # --------------------------------------------------------
 
     def read_bars(self):
-        """Liest Start-/End-Bar und rechnet sie in Sekunden um."""
+        """Liest Start-/End-Bar, wendet Vor-/Nachlauf an und rechnet in Sekunden um.
+
+        Gibt ein Dict zurück:
+          chorus_bar:     der eingegebene Start-Bar
+          start_bar:      Bar, an dem der Schnitt tatsächlich beginnt
+                          (chorus_bar minus LEAD_IN_BARS, mindestens 1)
+          chorus_end_bar: der eingegebene End-Bar
+          end_bar:        Bar, an dem der Schnitt tatsächlich endet
+                          (chorus_end_bar plus LEAD_OUT_BARS, höchstens Beat-Ende)
+        """
         try:
-            start_bar = float(self.start_var.get().strip().replace(",", "."))
+            chorus_bar = float(self.start_var.get().strip().replace(",", "."))
         except ValueError:
             raise ValueError("Start bar must be a number, for example 9.")
 
         try:
-            end_bar = float(self.end_var.get().strip().replace(",", "."))
+            chorus_end_bar = float(self.end_var.get().strip().replace(",", "."))
         except ValueError:
             raise ValueError("End bar must be a number, for example 17.")
 
-        if start_bar < 1:
+        if chorus_bar < 1:
             raise ValueError("Bars start at 1.")
 
-        if end_bar <= start_bar:
+        if chorus_end_bar <= chorus_bar:
             raise ValueError("The end bar must be after the start bar.")
 
-        start_time = max(0.0, bar_to_seconds(start_bar, self.bpm))
-        end_time = bar_to_seconds(end_bar, self.bpm)
+        # Die Eingaben selbst müssen im Beat liegen ...
+        entered_start_time = bar_to_seconds(chorus_bar, self.bpm)
+        entered_end_time = bar_to_seconds(chorus_end_bar, self.bpm)
 
-        if start_time >= self.audio_duration:
+        if entered_start_time >= self.audio_duration:
             raise ValueError(
                 "The start bar is after the end of the beat "
                 f"(the beat ends at bar {fmt(round(self.max_bar, 1))})."
             )
 
-        if end_time > self.audio_duration + END_TOLERANCE_SECONDS:
+        if entered_end_time > self.audio_duration + END_TOLERANCE_SECONDS:
             raise ValueError(
                 "The end bar is after the end of the beat "
                 f"(the beat ends at bar {fmt(round(self.max_bar, 1))})."
             )
 
-        end_time = min(end_time, self.audio_duration)
+        # ... Vor- und Nachlauf werden bei Bedarf begrenzt.
+        start_bar = max(1.0, chorus_bar - LEAD_IN_BARS)
+        start_time = max(0.0, bar_to_seconds(start_bar, self.bpm))
 
-        return start_bar, end_bar, start_time, end_time
+        end_bar = chorus_end_bar + LEAD_OUT_BARS
+        end_time = bar_to_seconds(end_bar, self.bpm)
+
+        if end_time > self.audio_duration:
+            if end_time > self.audio_duration + END_TOLERANCE_SECONDS:
+                end_bar = self.max_bar
+
+            end_time = self.audio_duration
+
+        return {
+            "chorus_bar": chorus_bar,
+            "start_bar": start_bar,
+            "chorus_end_bar": chorus_end_bar,
+            "end_bar": end_bar,
+            "start_time": start_time,
+            "end_time": end_time,
+        }
 
     def update_info(self):
         try:
-            start_bar, end_bar, start_time, end_time = self.read_bars()
+            bars = self.read_bars()
+
+            start_bar = bars["start_bar"]
+            end_bar = bars["end_bar"]
+            lead_in = bars["chorus_bar"] - start_bar
+            lead_out = end_bar - bars["chorus_end_bar"]
 
             text = (
-                f"Bar {fmt(start_bar)} = {format_time(start_time)}   ->   "
-                f"Bar {fmt(end_bar)} = {format_time(end_time)}\n"
-                f"Length: {format_time(end_time - start_time)}  "
-                f"({fmt(end_bar - start_bar)} bars)"
+                f"Bar {fmt(round(start_bar, 2))} = {format_time(bars['start_time'])}   ->   "
+                f"Bar {fmt(round(end_bar, 2))} = {format_time(bars['end_time'])}\n"
+                f"Length: {format_time(bars['end_time'] - bars['start_time'])}  "
+                f"({fmt(round(end_bar - start_bar, 2))} bars)"
             )
+
+            if LEAD_IN_BARS:
+                text += (
+                    f"\nChorus starts at bar {fmt(bars['chorus_bar'])}, "
+                    f"Short starts {fmt(lead_in)} bar(s) earlier"
+                )
+
+                if lead_in < LEAD_IN_BARS:
+                    text += " (limited by the start of the beat)"
+
+            if LEAD_OUT_BARS:
+                text += (
+                    f"\nChorus ends at bar {fmt(bars['chorus_end_bar'])}, "
+                    f"Short ends {fmt(round(lead_out, 2))} bar(s) later"
+                )
+
+                if lead_out < LEAD_OUT_BARS - 0.01:
+                    text += " (limited by the end of the beat)"
+
             color = "black"
 
         except ValueError as error:
@@ -324,7 +399,7 @@ class SettingsDialog:
 
     def confirm(self):
         try:
-            start_bar, end_bar, start_time, end_time = self.read_bars()
+            bars = self.read_bars()
         except ValueError as error:
             messagebox.showerror("Invalid input", str(error), parent=self.window)
             return
@@ -335,10 +410,12 @@ class SettingsDialog:
             crop_position = SHORT_CROP_POSITION
 
         self.result = {
-            "start_bar": start_bar,
-            "end_bar": end_bar,
-            "start_time": start_time,
-            "end_time": end_time,
+            "chorus_bar": bars["chorus_bar"],
+            "start_bar": bars["start_bar"],
+            "chorus_end_bar": bars["chorus_end_bar"],
+            "end_bar": bars["end_bar"],
+            "start_time": bars["start_time"],
+            "end_time": bars["end_time"],
             "crop_position": crop_position,
         }
 

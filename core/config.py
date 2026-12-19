@@ -42,6 +42,46 @@ BEATS_PER_BAR = 4
 BAR_OFFSET_SECONDS = 0.0
 
 # ------------------------------------------------------------
+# Vorlauf (Lead-in)
+# ------------------------------------------------------------
+# Wie viele Bars VOR dem eingegebenen Start-Bar der Short beginnen soll.
+# Den Start-Bar gibst du im Fenster an (z.B. Bar, an dem der Chorus
+# beginnt), der Schnitt startet dann entsprechend früher.
+#
+#   LEAD_IN_BARS = 0   ->  Short beginnt genau am Start-Bar
+#   LEAD_IN_BARS = 1   ->  Short beginnt 1 Bar davor
+#   LEAD_IN_BARS = 2   ->  Short beginnt 2 Bars davor
+#
+# Beispiel: Chorus bei Bar 9, Ende Bar 17, LEAD_IN_BARS = 2
+#           -> Short geht von Bar 7 bis Bar 17.
+#
+# Das Ende bleibt, wie eingegeben. Ist nicht genug Platz (z.B. Chorus
+# bei Bar 2 und Vorlauf 2), beginnt der Short bei Bar 1.
+# Auch halbe Bars sind möglich (z.B. 0.5).
+# ------------------------------------------------------------
+
+LEAD_IN_BARS = 0
+
+# ------------------------------------------------------------
+# Nachlauf (Lead-out)
+# ------------------------------------------------------------
+# Wie viele Bars NACH dem eingegebenen End-Bar der Short noch
+# weiterlaufen soll (Gegenstück zum Vorlauf).
+#
+#   LEAD_OUT_BARS = 0   ->  Short endet genau am End-Bar
+#   LEAD_OUT_BARS = 1   ->  Short läuft 1 Bar länger
+#   LEAD_OUT_BARS = 2   ->  Short läuft 2 Bars länger
+#
+# Beispiel: Chorus von Bar 9 bis Bar 17, LEAD_IN_BARS = 2,
+#           LEAD_OUT_BARS = 1  ->  Short geht von Bar 7 bis Bar 18.
+#
+# Ist nach dem Chorus nicht mehr genug Beat übrig, endet der Short
+# am Ende des Beats. Auch halbe Bars sind möglich (z.B. 0.5).
+# ------------------------------------------------------------
+
+LEAD_OUT_BARS = 0
+
+# ------------------------------------------------------------
 # Short Video Crop
 # ------------------------------------------------------------
 # Startwert für die horizontale Position des 9:16 Ausschnitts.
