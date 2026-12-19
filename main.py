@@ -20,6 +20,7 @@ from core.media_creator import (
     create_short_from_mkv,
     create_short_mp3,
     create_synced_short,
+    create_thumbnail,
 )
 from core.settings_dialog import ask_settings
 from core.time_utils import format_time, seconds_to_bar
@@ -153,8 +154,8 @@ def try_synced_short(ffmpeg, ffprobe, mkv_file, audio_file, output_file,
 
 
 def show_summary(output_folder, normal_output, short_mp3_output,
-                 short_video_output, youtube_file, settings,
-                 synced_files, sync_note, sync_problem):
+                 short_video_output, youtube_file, thumbnail_output,
+                 settings, synced_files, sync_note, sync_problem):
     has_short_video = os.path.isfile(short_video_output)
 
     bars_text = (
@@ -182,11 +183,13 @@ def show_summary(output_folder, normal_output, short_mp3_output,
         print(f"\nAuto-align: not possible - {sync_problem}")
 
     print(f"\nYouTube text:\n{youtube_file}")
+    print(f"\nThumbnail:\n{thumbnail_output}")
 
     text = (
         "Everything has been created.\n\n"
         f"Folder:\n{output_folder}\n\n"
         f"Normal video:\n{os.path.basename(normal_output)}\n\n"
+        f"Thumbnail:\n{os.path.basename(thumbnail_output)}\n\n"
         f"Short MP3 ({bars_text}):\n{os.path.basename(short_mp3_output)}"
     )
 
@@ -364,6 +367,7 @@ def main():
     short_mp3_output = os.path.join(output_folder, f"{beat_name}_SHORT.mp3")
     short_video_output = os.path.join(output_folder, f"{beat_name}_SHORT_VIDEO.mp4")
     synced_output = os.path.join(output_folder, f"{beat_name}_SHORT_VIDEO_SYNCED.mp4")
+    thumbnail_output = os.path.join(output_folder, f"{beat_name}_THUMBNAIL.jpg")
 
     # --- YOUTUBE.txt -----------------------------------------
 
@@ -371,6 +375,14 @@ def main():
         youtube_file = create_youtube_file(shorts_file, output_folder, beat_name)
     except Exception as error:
         messagebox.showerror("YOUTUBE.txt Error", str(error))
+        return
+
+    # --- Thumbnail -------------------------------------------
+
+    try:
+        create_thumbnail(ffmpeg, image_file, thumbnail_output)
+    except Exception as error:
+        messagebox.showerror("Thumbnail Error", str(error))
         return
 
     # --- Normal video ----------------------------------------
@@ -421,7 +433,7 @@ def main():
 
     show_summary(
         output_folder, normal_output, short_mp3_output,
-        short_video_output, youtube_file, settings,
+        short_video_output, youtube_file, thumbnail_output, settings,
         synced_files, sync_note, sync_problem,
     )
 

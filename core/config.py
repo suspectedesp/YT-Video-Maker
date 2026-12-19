@@ -17,6 +17,24 @@ SHORT_WIDTH = 1080
 SHORT_HEIGHT = 1920
 
 # ------------------------------------------------------------
+# YouTube thumbnail
+# ------------------------------------------------------------
+# A 1280x720 JPG is created from the artwork.
+#
+# THUMBNAIL_MODE:      "fit"  = whole artwork visible, black bars at the
+#                               sides (like the normal video)
+#                      "fill" = artwork fills the whole frame, the parts
+#                               that don't fit are cropped (centered)
+# THUMBNAIL_MAX_BYTES: YouTube allows max. 2 MB. If the file is larger,
+#                      the quality is lowered step by step until it fits.
+# ------------------------------------------------------------
+
+THUMBNAIL_WIDTH = 1280
+THUMBNAIL_HEIGHT = 720
+THUMBNAIL_MODE = "fit"
+THUMBNAIL_MAX_BYTES = 2 * 1024 * 1024
+
+# ------------------------------------------------------------
 # Encoding
 # ------------------------------------------------------------
 

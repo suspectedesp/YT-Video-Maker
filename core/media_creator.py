@@ -1,10 +1,14 @@
 """Create the three media files: normal video, short MP3, short video."""
 
+import os
+import subprocess
 from collections import namedtuple
 
 from .config import (
     NORMAL_WIDTH, NORMAL_HEIGHT,
     SHORT_WIDTH, SHORT_HEIGHT,
+    THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT,
+    THUMBNAIL_MODE, THUMBNAIL_MAX_BYTES,
     VIDEO_CODEC, AUDIO_CODEC,
     CRF, AUDIO_BITRATE,
     FADE_IN_MS, FADE_OUT_MS,
@@ -56,6 +60,58 @@ def build_fade_filter(duration):
         )
 
     return ",".join(filters)
+
+
+def create_thumbnail(ffmpeg, image_file, output_file):
+    """1280x720 JPG thumbnail from the artwork, under the YouTube size limit.
+
+    Starts at high quality and lowers it step by step until the file is
+    smaller than THUMBNAIL_MAX_BYTES.
+    """
+    print(f"\nCreating {THUMBNAIL_WIDTH}x{THUMBNAIL_HEIGHT} thumbnail...")
+
+    if THUMBNAIL_MODE == "fill":
+        video_filter = (
+            f"scale={THUMBNAIL_WIDTH}:{THUMBNAIL_HEIGHT}"
+            ":force_original_aspect_ratio=increase,"
+            f"crop={THUMBNAIL_WIDTH}:{THUMBNAIL_HEIGHT}"
+        )
+    else:
+        video_filter = (
+            f"scale={THUMBNAIL_WIDTH}:{THUMBNAIL_HEIGHT}"
+            ":force_original_aspect_ratio=decrease,"
+            f"pad={THUMBNAIL_WIDTH}:{THUMBNAIL_HEIGHT}:(ow-iw)/2:(oh-ih)/2"
+        )
+
+    # -q:v for JPG: 2 = best, 31 = worst
+    for quality in (2, 4, 6, 8, 11, 15, 20, 25, 31):
+        command = [
+            ffmpeg, "-y",
+            "-loglevel", "error",
+            "-i", image_file,
+            "-vf", video_filter,
+            "-frames:v", "1",
+            "-q:v", str(quality),
+            "-pix_fmt", "yuvj420p",
+            output_file,
+        ]
+
+        result = subprocess.run(command, capture_output=True, text=True)
+
+        if result.returncode != 0 or not os.path.isfile(output_file):
+            raise RuntimeError(
+                "Could not create the thumbnail.\n\n" + result.stderr.strip()
+            )
+
+        size = os.path.getsize(output_file)
+
+        if size <= THUMBNAIL_MAX_BYTES:
+            print(f"Thumbnail size: {size / 1024:.0f} KB (quality {quality})")
+            return
+
+    raise RuntimeError(
+        "The thumbnail is larger than 2 MB even at the lowest quality."
+    )
 
 
 def create_normal_video(ffmpeg, image_file, audio_file, output_file):
