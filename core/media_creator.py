@@ -7,6 +7,7 @@ from .config import (
     SHORT_WIDTH, SHORT_HEIGHT,
     VIDEO_CODEC, AUDIO_CODEC,
     CRF, AUDIO_BITRATE,
+    FADE_IN_MS, FADE_OUT_MS,
     SHORT_CROP_POSITION,
 )
 from .ffmpeg_tools import run_command, get_media_duration, get_video_resolution
@@ -22,6 +23,39 @@ ShortCrop = namedtuple(
     "ShortCrop",
     "scale_filter scaled_width scaled_height x y horizontal",
 )
+
+
+def build_fade_filter(duration):
+    """FFmpeg-Audiofilter für Ein- und Ausblenden, oder None wenn beides aus ist.
+
+    Ist der Ausschnitt zu kurz für beide Fades, werden sie gleichmäßig
+    verkleinert (zusammen höchstens die halbe Länge).
+    """
+    fade_in = max(0.0, FADE_IN_MS / 1000.0)
+    fade_out = max(0.0, FADE_OUT_MS / 1000.0)
+
+    if fade_in == 0 and fade_out == 0:
+        return None
+
+    total = fade_in + fade_out
+    limit = duration / 2
+
+    if total > limit:
+        factor = limit / total
+        fade_in *= factor
+        fade_out *= factor
+
+    filters = []
+
+    if fade_in > 0:
+        filters.append(f"afade=t=in:st=0:d={fade_in:.4f}")
+
+    if fade_out > 0:
+        filters.append(
+            f"afade=t=out:st={duration - fade_out:.4f}:d={fade_out:.4f}"
+        )
+
+    return ",".join(filters)
 
 
 def create_normal_video(ffmpeg, image_file, audio_file, output_file):
@@ -60,12 +94,21 @@ def create_short_mp3(ffmpeg, audio_file, output_file, start_time, end_time):
     print(f"Audio: {format_time(start_time)} -> {format_time(end_time)}")
     print(f"Duration: {format_time(duration)}")
 
+    fade_filter = build_fade_filter(duration)
+
     command = [
         ffmpeg, "-y",
         "-ss", str(start_time),
         "-t", str(duration),
         "-i", audio_file,
         "-vn",
+    ]
+
+    if fade_filter:
+        print(f"Fade: {FADE_IN_MS} ms in / {FADE_OUT_MS} ms out")
+        command += ["-af", fade_filter]
+
+    command += [
         "-c:a", "libmp3lame",
         "-b:a", AUDIO_BITRATE,
         output_file,
@@ -139,6 +182,8 @@ def create_synced_short(ffmpeg, ffprobe, mkv_file, audio_file, output_file,
         source_width, source_height, crop_position
     )
 
+    fade_filter = build_fade_filter(duration)
+
     # Der Ton kommt direkt aus der Beat-Datei (nicht aus dem MKV).
     command = [
         ffmpeg, "-y",
@@ -147,6 +192,12 @@ def create_synced_short(ffmpeg, ffprobe, mkv_file, audio_file, output_file,
         "-map", "0:v:0",
         "-map", "1:a:0",
         "-vf", video_filter,
+    ]
+
+    if fade_filter:
+        command += ["-af", fade_filter]
+
+    command += [
         "-c:v", VIDEO_CODEC,
         "-preset", "medium",
         "-crf", str(CRF),

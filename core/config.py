@@ -60,7 +60,7 @@ BAR_OFFSET_SECONDS = 0.0
 # Auch halbe Bars sind möglich (z.B. 0.5).
 # ------------------------------------------------------------
 
-LEAD_IN_BARS = 0
+LEAD_IN_BARS = 1
 
 # ------------------------------------------------------------
 # Nachlauf (Lead-out)
@@ -80,6 +80,24 @@ LEAD_IN_BARS = 0
 # ------------------------------------------------------------
 
 LEAD_OUT_BARS = 0
+
+# ------------------------------------------------------------
+# Ein- und Ausblenden (Fade)
+# ------------------------------------------------------------
+# Kurzes Ein- und Ausblenden am Anfang und Ende der Short-MP3 (und des
+# Tons im ausgerichteten Short-Video). Verhindert das Knacken, das
+# entsteht, wenn der Schnitt mitten in einem Ton liegt.
+#
+# Angabe in Millisekunden, 0 = aus.
+#
+#   20 bis 50    kaum hörbar, nur gegen das Knacken
+#   200 bis 500  deutlich hörbares Ein-/Ausblenden
+#
+# Ist der Short sehr kurz, werden beide Werte automatisch verkleinert.
+# ------------------------------------------------------------
+
+FADE_IN_MS = 30
+FADE_OUT_MS = 30
 
 # ------------------------------------------------------------
 # Short Video Crop
