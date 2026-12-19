@@ -12,12 +12,14 @@ import sys
 import tkinter as tk
 from tkinter import filedialog, messagebox
 
+from core.audio_sync import find_alignment, plan_synced_cut
 from core.beat_info import create_youtube_file, find_shorts_file, get_beat_info
 from core.ffmpeg_tools import find_ffmpeg, get_media_duration
 from core.media_creator import (
     create_normal_video,
     create_short_from_mkv,
     create_short_mp3,
+    create_synced_short,
 )
 from core.settings_dialog import ask_settings
 from core.time_utils import format_time
@@ -54,9 +56,56 @@ def open_folder(path):
         print(f"Could not open the folder: {error}")
 
 
+def try_synced_short(ffmpeg, ffprobe, mkv_file, audio_file, output_file,
+                     settings):
+    """Versucht, das Short-Video automatisch zum Beat auszurichten.
+
+    Gibt (erfolgreich, nachricht) zurück. Klappt etwas nicht, ist das kein
+    Fehler: Es bleibt einfach bei "wie gehabt" (Video ohne Ton, du richtest
+    es selbst in DaVinci aus).
+    """
+    print("\nChecking if the MKV audio can be aligned with the beat...")
+
+    start_time = settings["start_time"]
+    end_time = settings["end_time"]
+
+    try:
+        offset, message = find_alignment(ffmpeg, ffprobe, mkv_file, audio_file)
+
+        if offset is None:
+            return False, message
+
+        mkv_duration = get_media_duration(ffprobe, mkv_file)
+
+        video_start, problem = plan_synced_cut(
+            offset, start_time, end_time, mkv_duration
+        )
+
+        if video_start is None:
+            return False, problem
+
+        print(message)
+        print(f"MKV starts at beat time {format_time(max(offset, 0))}"
+              if offset >= 0 else
+              f"Beat starts {format_time(-offset)} into the MKV")
+
+        create_synced_short(
+            ffmpeg, ffprobe, mkv_file, audio_file, output_file,
+            video_start, start_time, end_time - start_time,
+            settings["crop_position"],
+        )
+
+        return True, message
+
+    except Exception as error:
+        return False, f"Automatic alignment failed: {error}"
+
+
 def show_summary(output_folder, normal_output, short_mp3_output,
-                 short_video_output, youtube_file, settings):
+                 short_video_output, youtube_file, settings,
+                 synced_output, sync_message):
     has_short_video = os.path.isfile(short_video_output)
+    has_synced = os.path.isfile(synced_output)
 
     bars_text = (
         f"bar {settings['start_bar']:g} -> bar {settings['end_bar']:g}"
@@ -73,6 +122,11 @@ def show_summary(output_folder, normal_output, short_mp3_output,
     if has_short_video:
         print(f"\nShort video:\n{short_video_output}")
 
+    if has_synced:
+        print(f"\nSynced Short video (with audio):\n{synced_output}")
+    elif sync_message:
+        print(f"\nAuto-align: not possible - {sync_message}")
+
     print(f"\nYouTube text:\n{youtube_file}")
 
     text = (
@@ -88,6 +142,21 @@ def show_summary(output_folder, normal_output, short_mp3_output,
             f"{os.path.basename(short_video_output)}\n\n"
             "The Short video contains NO audio.\n\n"
             "Add the Short MP3 separately in DaVinci Resolve."
+        )
+
+    if has_synced:
+        text += (
+            "\n\nAutomatically aligned:\n"
+            f"{os.path.basename(synced_output)}\n\n"
+            "This one is already cut to the selected bars and has the "
+            "beat audio. Please check it once before you upload it."
+        )
+    elif sync_message:
+        text += (
+            "\n\nAuto-align was not possible:\n"
+            f"{sync_message}\n\n"
+            "Align the Short video and the Short MP3 yourself in DaVinci "
+            "Resolve."
         )
 
     messagebox.showinfo("Finished", text)
@@ -236,6 +305,7 @@ def main():
     normal_output = os.path.join(output_folder, f"{beat_name}_TYPE_BEAT.mp4")
     short_mp3_output = os.path.join(output_folder, f"{beat_name}_SHORT.mp3")
     short_video_output = os.path.join(output_folder, f"{beat_name}_SHORT_VIDEO.mp4")
+    synced_output = os.path.join(output_folder, f"{beat_name}_SHORT_VIDEO_SYNCED.mp4")
 
     # --- YOUTUBE.txt -----------------------------------------
 
@@ -273,6 +343,20 @@ def main():
             messagebox.showerror("Short Video Error", str(error))
             return
 
+    # --- Automatisch ausrichten (nur wenn im MKV der Beat zu hören ist) ---
+
+    sync_message = None
+
+    if mkv_file:
+        synced, sync_message = try_synced_short(
+            ffmpeg, ffprobe, mkv_file, audio_file, synced_output, settings
+        )
+
+        if synced:
+            sync_message = None
+        else:
+            print(f"\nAuto-align skipped: {sync_message}")
+
     # --- Fertig ----------------------------------------------
 
     open_folder(output_folder)
@@ -280,6 +364,7 @@ def main():
     show_summary(
         output_folder, normal_output, short_mp3_output,
         short_video_output, youtube_file, settings,
+        synced_output, sync_message,
     )
 
 

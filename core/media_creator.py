@@ -120,6 +120,47 @@ def build_short_crop_filter(source_width, source_height, crop_position=SHORT_CRO
     )
 
 
+def create_synced_short(ffmpeg, ffprobe, mkv_file, audio_file, output_file,
+                        video_start, audio_start, duration,
+                        crop_position=SHORT_CROP_POSITION):
+    """1080x1920 Short, zugeschnitten auf den Beat-Ausschnitt, MIT Beat-Ton.
+
+    video_start: Startzeit im MKV (Sekunden)
+    audio_start: Startzeit im Beat (Sekunden) = Anfang des gewählten Bars
+    duration:    Länge des Ausschnitts (Sekunden)
+    """
+    print("\nCreating synced 1080x1920 Short video (with beat audio)...")
+    print(f"Video: {format_time(video_start)} -> {format_time(video_start + duration)}")
+    print(f"Audio: {format_time(audio_start)} -> {format_time(audio_start + duration)}")
+
+    source_width, source_height = get_video_resolution(ffprobe, mkv_file)
+
+    video_filter = build_short_crop_filter(
+        source_width, source_height, crop_position
+    )
+
+    # Der Ton kommt direkt aus der Beat-Datei (nicht aus dem MKV).
+    command = [
+        ffmpeg, "-y",
+        "-ss", str(video_start), "-t", str(duration), "-i", mkv_file,
+        "-ss", str(audio_start), "-t", str(duration), "-i", audio_file,
+        "-map", "0:v:0",
+        "-map", "1:a:0",
+        "-vf", video_filter,
+        "-c:v", VIDEO_CODEC,
+        "-preset", "medium",
+        "-crf", str(CRF),
+        "-c:a", AUDIO_CODEC,
+        "-b:a", AUDIO_BITRATE,
+        "-pix_fmt", "yuv420p",
+        "-shortest",
+        "-movflags", "+faststart",
+        output_file,
+    ]
+
+    run_command(command)
+
+
 def create_short_from_mkv(ffmpeg, ffprobe, mkv_file, output_file,
                           crop_position=SHORT_CROP_POSITION):
     """1080x1920 Short aus dem kompletten MKV (ohne Ton, kein Trimmen)."""

@@ -54,6 +54,26 @@ BAR_OFFSET_SECONDS = 0.0
 
 SHORT_CROP_POSITION = 0.0
 
+# ------------------------------------------------------------
+# Automatisches Ausrichten (Auto-Sync)
+# ------------------------------------------------------------
+# Wenn im MKV der Beat zu hören ist, wird er mit der Beat-Datei
+# verglichen, um das Video passend zuzuschneiden.
+#
+# SYNC_SAMPLE_RATE:           Abtastrate für den Vergleich (Hz)
+# SYNC_SILENCE_RMS:           darunter gilt der MKV-Ton als stumm
+# SYNC_MIN_CONFIDENCE:        so ähnlich müssen Beat und MKV-Ton
+#                             mindestens sein (0 bis 1)
+# SYNC_MAX_SECOND_PEAK_RATIO: ist es an einer zweiten Stelle fast
+#                             genauso ähnlich, gilt der Treffer als
+#                             unsicher (z.B. bei Loops)
+# ------------------------------------------------------------
+
+SYNC_SAMPLE_RATE = 8000
+SYNC_SILENCE_RMS = 0.001
+SYNC_MIN_CONFIDENCE = 0.30
+SYNC_MAX_SECOND_PEAK_RATIO = 0.80
+
 """ 
 # ------------------------------------------------------------
 # Youtube Description
