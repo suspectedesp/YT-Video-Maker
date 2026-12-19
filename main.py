@@ -18,6 +18,7 @@ from core.config import (
     ALWAYS_CREATE_FULL_SHORT,
     AUDIO_EXTENSIONS,
     IMAGE_EXTENSIONS,
+    SHOW_TIMING,
     VIDEO_EXTENSIONS,
 )
 from core.ffmpeg_tools import find_ffmpeg, get_media_duration
@@ -200,7 +201,9 @@ def show_summary(output_folder, normal_output, short_mp3_output,
 
     print(f"\nYouTube text:\n{youtube_file}")
     print(f"\nThumbnail:\n{thumbnail_output}")
-    print(f"\nTime per step:\n{timer.summary()}")
+
+    if SHOW_TIMING:
+        print(f"\nTime per step:\n{timer.summary()}")
 
     text = (
         "Everything has been created.\n\n"
@@ -237,7 +240,8 @@ def show_summary(output_folder, normal_output, short_mp3_output,
             "Resolve."
         )
 
-    text += f"\n\nTime per step:\n{timer.summary()}"
+    if SHOW_TIMING:
+        text += f"\n\nTime per step:\n{timer.summary()}"
 
     messagebox.showinfo("Finished", text)
 

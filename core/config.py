@@ -89,6 +89,17 @@ STILL_FPS = 2
 STILL_PRESET = "veryfast"
 
 # ------------------------------------------------------------
+# Time measurement
+# ------------------------------------------------------------
+# SHOW_TIMING: show how long each step took (in the console and in the
+#              final window). The measurement starts after all inputs
+#              have been given.
+#              True = show it, False = don't show it
+# ------------------------------------------------------------
+
+SHOW_TIMING = False
+
+# ------------------------------------------------------------
 # Bars
 # ------------------------------------------------------------
 # Start and end of the short MP3 are given in bars. Bar 1 starts at 0:00.
