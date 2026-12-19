@@ -64,15 +64,32 @@ SHORT_CROP_POSITION = 0.0
 # SYNC_SILENCE_RMS:           darunter gilt der MKV-Ton als stumm
 # SYNC_MIN_CONFIDENCE:        so ähnlich müssen Beat und MKV-Ton
 #                             mindestens sein (0 bis 1)
-# SYNC_MAX_SECOND_PEAK_RATIO: ist es an einer zweiten Stelle fast
-#                             genauso ähnlich, gilt der Treffer als
-#                             unsicher (z.B. bei Loops)
+# SYNC_AMBIGUOUS_RATIO:       passt der Ton an einer weiteren Stelle
+#                             mindestens so gut (Anteil des besten
+#                             Treffers), gilt sie als gleichwertiger
+#                             Kandidat. Das passiert bei Loops: Der
+#                             Beat wiederholt sich, also passt der Ton
+#                             an mehreren Stellen.
+# SYNC_MAX_VARIANTS:          so viele Varianten werden bei mehreren
+#                             Kandidaten höchstens gerendert (die erste
+#                             ist die wahrscheinlichste).
 # ------------------------------------------------------------
 
+# SYNC_ASSUME_RECORDING_STARTS:
+#   Wenn sich der Beat wiederholt, kann der Ton nicht sagen, welche
+#   Wiederholung gemeint ist. Dann wird geraten, wo die Aufnahme beginnt:
+#     "bars" = am gewählten Start-Bar (das MKV ist der Clip für den Short)
+#     "beat" = am Anfang des Beats (Aufnahme lief ab Bar 1 mit)
+#   Die anderen Möglichkeiten werden als zusätzliche Varianten (ALT)
+#   mitgerendert.
+# ------------------------------------------------------------
+
+SYNC_ASSUME_RECORDING_STARTS = "bars"
 SYNC_SAMPLE_RATE = 8000
 SYNC_SILENCE_RMS = 0.001
 SYNC_MIN_CONFIDENCE = 0.30
-SYNC_MAX_SECOND_PEAK_RATIO = 0.80
+SYNC_AMBIGUOUS_RATIO = 0.95
+SYNC_MAX_VARIANTS = 3
 
 """ 
 # ------------------------------------------------------------

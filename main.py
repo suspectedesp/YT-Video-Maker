@@ -12,7 +12,7 @@ import sys
 import tkinter as tk
 from tkinter import filedialog, messagebox
 
-from core.audio_sync import find_alignment, plan_synced_cut
+from core.audio_sync import choose_cuts, find_alignment
 from core.beat_info import create_youtube_file, find_shorts_file, get_beat_info
 from core.ffmpeg_tools import find_ffmpeg, get_media_duration
 from core.media_creator import (
@@ -22,7 +22,7 @@ from core.media_creator import (
     create_synced_short,
 )
 from core.settings_dialog import ask_settings
-from core.time_utils import format_time
+from core.time_utils import format_time, seconds_to_bar
 
 
 # ============================================================
@@ -56,13 +56,31 @@ def open_folder(path):
         print(f"Could not open the folder: {error}")
 
 
+def describe_offset(offset, bpm):
+    """Kurze Beschreibung, wo im Beat die Aufnahme beginnt."""
+    if offset >= 0:
+        return f"the recording starts at bar {seconds_to_bar(offset, bpm):.1f} of the beat"
+
+    return f"the beat starts {-offset:.1f}s into the recording"
+
+
+def alt_path(output_file, number):
+    base, extension = os.path.splitext(output_file)
+
+    return f"{base}_ALT{number}{extension}"
+
+
 def try_synced_short(ffmpeg, ffprobe, mkv_file, audio_file, output_file,
-                     settings):
+                     settings, bpm):
     """Versucht, das Short-Video automatisch zum Beat auszurichten.
 
-    Gibt (erfolgreich, nachricht) zurück. Klappt etwas nicht, ist das kein
-    Fehler: Es bleibt einfach bei "wie gehabt" (Video ohne Ton, du richtest
-    es selbst in DaVinci aus).
+    Gibt (dateien, hinweis, problem) zurück:
+      dateien: Liste (pfad, offset, video_start), wahrscheinlichste zuerst
+      hinweis: Text, falls der Beat sich wiederholt und es mehrere Varianten gibt
+      problem: Grund, falls nichts erzeugt wurde
+
+    Klappt etwas nicht, ist das kein Fehler: Es bleibt einfach bei
+    "wie gehabt" (Video ohne Ton, du richtest es selbst in DaVinci aus).
     """
     print("\nChecking if the MKV audio can be aligned with the beat...")
 
@@ -70,42 +88,74 @@ def try_synced_short(ffmpeg, ffprobe, mkv_file, audio_file, output_file,
     end_time = settings["end_time"]
 
     try:
-        offset, message = find_alignment(ffmpeg, ffprobe, mkv_file, audio_file)
+        offsets, message = find_alignment(ffmpeg, ffprobe, mkv_file, audio_file)
 
-        if offset is None:
-            return False, message
+        if not offsets:
+            return [], None, message
+
+        print(message)
 
         mkv_duration = get_media_duration(ffprobe, mkv_file)
 
-        video_start, problem = plan_synced_cut(
-            offset, start_time, end_time, mkv_duration
-        )
+        cuts, problem = choose_cuts(offsets, start_time, end_time, mkv_duration)
 
-        if video_start is None:
-            return False, problem
+        if not cuts:
+            return [], None, problem
 
-        print(message)
-        print(f"MKV starts at beat time {format_time(max(offset, 0))}"
-              if offset >= 0 else
-              f"Beat starts {format_time(-offset)} into the MKV")
+        files = []
 
-        create_synced_short(
-            ffmpeg, ffprobe, mkv_file, audio_file, output_file,
-            video_start, start_time, end_time - start_time,
-            settings["crop_position"],
-        )
+        for index, (offset, video_start) in enumerate(cuts):
+            path = output_file if index == 0 else alt_path(output_file, index)
 
-        return True, message
+            print(f"\nVariant {index + 1}: {describe_offset(offset, bpm)}")
+
+            create_synced_short(
+                ffmpeg, ffprobe, mkv_file, audio_file, path,
+                video_start, start_time, end_time - start_time,
+                settings["crop_position"],
+            )
+
+            files.append((path, offset, video_start))
+
+        note = None
+
+        if len(offsets) > 1:
+            lines = [
+                "Your beat repeats (loop), so the audio fits at several "
+                "places and the sound alone cannot tell which part of the "
+                "recording belongs to your bars."
+            ]
+
+            for index, (path, offset, _) in enumerate(files):
+                label = "Best guess" if index == 0 else f"Alternative {index}"
+
+                lines.append(
+                    f"{label} ({os.path.basename(path)}): "
+                    f"{describe_offset(offset, bpm)}."
+                )
+
+            if len(files) > 1:
+                lines.append(
+                    "Check the picture. If it is the wrong part of the "
+                    "recording, use one of the alternatives."
+                )
+            else:
+                lines.append(
+                    "Only this position fits the selected bars."
+                )
+
+            note = "\n".join(lines)
+
+        return files, note, None
 
     except Exception as error:
-        return False, f"Automatic alignment failed: {error}"
+        return [], None, f"Automatic alignment failed: {error}"
 
 
 def show_summary(output_folder, normal_output, short_mp3_output,
                  short_video_output, youtube_file, settings,
-                 synced_output, sync_message):
+                 synced_files, sync_note, sync_problem):
     has_short_video = os.path.isfile(short_video_output)
-    has_synced = os.path.isfile(synced_output)
 
     bars_text = (
         f"bar {settings['start_bar']:g} -> bar {settings['end_bar']:g}"
@@ -122,10 +172,14 @@ def show_summary(output_folder, normal_output, short_mp3_output,
     if has_short_video:
         print(f"\nShort video:\n{short_video_output}")
 
-    if has_synced:
-        print(f"\nSynced Short video (with audio):\n{synced_output}")
-    elif sync_message:
-        print(f"\nAuto-align: not possible - {sync_message}")
+    for path, _, _ in synced_files:
+        print(f"\nSynced Short video (with audio):\n{path}")
+
+    if sync_note:
+        print(f"\n{sync_note}")
+
+    if sync_problem:
+        print(f"\nAuto-align: not possible - {sync_problem}")
 
     print(f"\nYouTube text:\n{youtube_file}")
 
@@ -144,17 +198,21 @@ def show_summary(output_folder, normal_output, short_mp3_output,
             "Add the Short MP3 separately in DaVinci Resolve."
         )
 
-    if has_synced:
+    if synced_files:
         text += (
             "\n\nAutomatically aligned:\n"
-            f"{os.path.basename(synced_output)}\n\n"
+            f"{os.path.basename(synced_files[0][0])}\n\n"
             "This one is already cut to the selected bars and has the "
             "beat audio. Please check it once before you upload it."
         )
-    elif sync_message:
+
+        if sync_note:
+            text += f"\n\n{sync_note}"
+
+    elif sync_problem:
         text += (
             "\n\nAuto-align was not possible:\n"
-            f"{sync_message}\n\n"
+            f"{sync_problem}\n\n"
             "Align the Short video and the Short MP3 yourself in DaVinci "
             "Resolve."
         )
@@ -345,17 +403,17 @@ def main():
 
     # --- Automatisch ausrichten (nur wenn im MKV der Beat zu hören ist) ---
 
-    sync_message = None
+    synced_files = []
+    sync_note = None
+    sync_problem = None
 
     if mkv_file:
-        synced, sync_message = try_synced_short(
-            ffmpeg, ffprobe, mkv_file, audio_file, synced_output, settings
+        synced_files, sync_note, sync_problem = try_synced_short(
+            ffmpeg, ffprobe, mkv_file, audio_file, synced_output, settings, bpm
         )
 
-        if synced:
-            sync_message = None
-        else:
-            print(f"\nAuto-align skipped: {sync_message}")
+        if sync_problem:
+            print(f"\nAuto-align skipped: {sync_problem}")
 
     # --- Fertig ----------------------------------------------
 
@@ -364,7 +422,7 @@ def main():
     show_summary(
         output_folder, normal_output, short_mp3_output,
         short_video_output, youtube_file, settings,
-        synced_output, sync_message,
+        synced_files, sync_note, sync_problem,
     )
 
 

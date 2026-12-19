@@ -14,7 +14,9 @@ Benötigt numpy (pip install numpy). Ohne numpy wird der Schritt übersprungen.
 import subprocess
 
 from .config import (
-    SYNC_MAX_SECOND_PEAK_RATIO,
+    SYNC_AMBIGUOUS_RATIO,
+    SYNC_ASSUME_RECORDING_STARTS,
+    SYNC_MAX_VARIANTS,
     SYNC_MIN_CONFIDENCE,
     SYNC_SAMPLE_RATE,
     SYNC_SILENCE_RMS,
@@ -60,11 +62,12 @@ def read_audio(ffmpeg, media_file, np):
     return np.frombuffer(result.stdout, dtype="<f4").astype(np.float64)
 
 
-def cross_correlate(np, reference, query):
-    """Sucht die Stelle in `reference`, an der `query` am besten passt.
+def cross_correlate(np, reference, query, max_peaks=12):
+    """Sucht die Stellen in `reference`, an denen `query` am besten passt.
 
-    Gibt (position_in_samples, ähnlichkeit, zweitbeste_ähnlichkeit) zurück.
+    Gibt eine Liste (position_in_samples, ähnlichkeit) zurück, beste zuerst.
     Ähnlichkeit ist normiert (1.0 = identisch, unabhängig von der Lautstärke).
+    Treffer dicht nebeneinander zählen nur einmal.
     """
     n_ref = len(reference)
     n_query = len(query)
@@ -85,45 +88,54 @@ def cross_correlate(np, reference, query):
     similarity = np.zeros_like(corr)
     similarity[valid] = corr[valid] / (query_norm * np.sqrt(energy[valid]))
 
-    peak = int(np.argmax(similarity))
-
-    # Zweitbeste Stelle suchen (nicht direkt neben dem besten Treffer)
     guard = int(0.25 * SYNC_SAMPLE_RATE)
-    masked = similarity.copy()
-    masked[max(0, peak - guard): peak + guard + 1] = 0
+    peaks = []
 
-    return peak, float(similarity[peak]), float(masked.max())
+    for _ in range(max_peaks):
+        peak = int(np.argmax(similarity))
+        value = float(similarity[peak])
+
+        if value <= 0:
+            break
+
+        peaks.append((peak, value))
+        similarity[max(0, peak - guard): peak + guard + 1] = 0
+
+    return peaks
 
 
 def find_alignment(ffmpeg, ffprobe, mkv_file, audio_file):
     """Versucht herauszufinden, wie das MKV zum Beat passt.
 
-    Gibt (offset, nachricht) zurück.
+    Gibt (offsets, nachricht) zurück.
 
-    offset = Zeitpunkt im BEAT (Sekunden), der dem Anfang des MKV entspricht.
-             Kann negativ sein (MKV beginnt vor dem Beat).
-             None = nichts gefunden, dann bitte "wie gehabt" weitermachen.
+    offsets = Liste möglicher Zeitpunkte im BEAT (Sekunden), die dem Anfang
+              des MKV entsprechen, wahrscheinlichster zuerst. Negativ heißt:
+              das MKV beginnt vor dem Beat.
+              Mehrere Einträge gibt es, wenn sich der Beat wiederholt (Loop):
+              Dann passt der Ton an mehreren Stellen gleich gut.
+              Leere Liste = nichts gefunden, dann "wie gehabt" weitermachen.
     """
     try:
         import numpy as np
     except ImportError:
-        return None, (
+        return [], (
             "numpy is not installed, so the audio cannot be compared "
             "(install it with:  pip install numpy)."
         )
 
     if not has_audio_stream(ffprobe, mkv_file):
-        return None, "The MKV has no audio track."
+        return [], "The MKV has no audio track."
 
     mkv_audio = read_audio(ffmpeg, mkv_file, np)
 
     if len(mkv_audio) < 2 * SYNC_SAMPLE_RATE:
-        return None, "The MKV audio is too short to compare (under 2 seconds)."
+        return [], "The MKV audio is too short to compare (under 2 seconds)."
 
     rms = float(np.sqrt(np.mean(mkv_audio ** 2)))
 
     if rms < SYNC_SILENCE_RMS:
-        return None, "The MKV audio is silent."
+        return [], "The MKV audio is silent."
 
     beat_audio = read_audio(ffmpeg, audio_file, np)
 
@@ -133,25 +145,38 @@ def find_alignment(ffmpeg, ffprobe, mkv_file, audio_file):
     else:
         query, reference, sign = beat_audio, mkv_audio, -1
 
-    position, confidence, second = cross_correlate(np, reference, query)
+    peaks = cross_correlate(np, reference, query)
 
-    print(f"Audio match: {confidence:.2f} (next best place: {second:.2f})")
+    if not peaks:
+        return [], "The beat could not be recognized in the MKV audio."
 
-    if confidence < SYNC_MIN_CONFIDENCE:
-        return None, (
+    best = peaks[0][1]
+
+    print(f"Audio match: {best:.2f}")
+
+    if best < SYNC_MIN_CONFIDENCE:
+        return [], (
             "The beat could not be recognized in the MKV audio "
-            f"(match {confidence:.2f}, needed {SYNC_MIN_CONFIDENCE:.2f})."
+            f"(match {best:.2f}, needed {SYNC_MIN_CONFIDENCE:.2f})."
         )
 
-    if second > SYNC_MAX_SECOND_PEAK_RATIO * confidence:
-        return None, (
-            "The match is not clear: the audio fits at more than one place "
-            "(for example because the beat repeats exactly)."
-        )
+    # Alle Stellen, die (fast) genauso gut passen wie die beste
+    candidates = [
+        (position, value) for position, value in peaks
+        if value >= SYNC_AMBIGUOUS_RATIO * best
+    ]
 
-    offset = sign * position / SYNC_SAMPLE_RATE
+    offsets = [sign * position / SYNC_SAMPLE_RATE for position, _ in candidates]
 
-    return offset, f"Beat recognized in the MKV audio (match {confidence:.2f})."
+    for offset, (_, value) in zip(offsets, candidates):
+        print(f"  possible alignment: beat time {offset:+.2f}s  (match {value:.2f})")
+
+    if len(offsets) == 1:
+        return offsets, f"Beat recognized in the MKV audio (match {best:.2f})."
+
+    return offsets, (
+        f"Beat recognized, but it repeats: {len(offsets)} positions fit equally well."
+    )
 
 
 def plan_synced_cut(offset, start_time, end_time, mkv_duration):
@@ -171,3 +196,40 @@ def plan_synced_cut(offset, start_time, end_time, mkv_duration):
         )
 
     return max(0.0, video_start), None
+
+
+def choose_cuts(offsets, start_time, end_time, mkv_duration):
+    """Wählt aus den möglichen Positionen die, bei denen das MKV die Bars abdeckt.
+
+    Gibt (liste, problem) zurück. Die Liste enthält (offset, video_start),
+    wahrscheinlichste zuerst, höchstens SYNC_MAX_VARIANTS Stück.
+
+    Bei mehreren gleichwertigen Positionen (Loop) kann der Ton nicht
+    entscheiden. Dann wird nach SYNC_ASSUME_RECORDING_STARTS geraten:
+      "bars": die Aufnahme beginnt dort, wo die gewählten Bars beginnen
+              (kleinster video_start)
+      "beat": die Aufnahme beginnt dort, wo der Beat beginnt
+              (kleinster Versatz)
+    """
+    valid = []
+    problems = []
+
+    for offset in offsets:
+        video_start, problem = plan_synced_cut(
+            offset, start_time, end_time, mkv_duration
+        )
+
+        if video_start is None:
+            problems.append(problem)
+        else:
+            valid.append((offset, video_start))
+
+    if not valid:
+        return [], problems[0] if problems else "No usable alignment found."
+
+    if SYNC_ASSUME_RECORDING_STARTS == "beat":
+        valid.sort(key=lambda item: abs(item[0]))
+    else:
+        valid.sort(key=lambda item: item[1])
+
+    return valid[:SYNC_MAX_VARIANTS], None
