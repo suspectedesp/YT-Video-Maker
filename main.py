@@ -13,6 +13,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox
 
 from core.audio_sync import choose_cuts, find_alignment
+from core.auto_beat_info import detect_beat_info
 from core.beat_info import create_youtube_file, find_shorts_file, get_beat_info
 from core.config import (
     ALWAYS_CREATE_FULL_SHORT,
@@ -305,8 +306,16 @@ def main():
     try:
         beat_name, bpm, key = get_beat_info(audio_file)
     except ValueError as error:
-        messagebox.showerror("Filename Error", str(error))
-        return
+        # No BPM and key in the file name: estimate them from the audio
+        # and let the user confirm (core/auto_beat_info.py)
+        info, reason = detect_beat_info(root, ffmpeg, audio_file, error)
+
+        if info is None:
+            if reason:
+                report_cancel(reason)
+            return
+
+        beat_name, bpm, key = info
 
     print(f"\nBeat name: {beat_name}")
     print(f"BPM: {bpm}")
