@@ -1,18 +1,18 @@
-"""BPM- und Key-Schätzung aus Audiodateien (nur numpy).
+"""Estimate BPM and key from audio files (numpy only, no user interface).
 
-Dieses Modul kennt keine Oberfläche. Es wird von analyze_beats.py benutzt
-und kann später auch vom Hauptprogramm verwendet werden.
+Tempo: onset curve -> autocorrelation -> comb scoring over many beats, plus a
+       soft prior that prefers tempos in the usual range.
+Key:   chroma (pitch classes) from the harmonic part of the spectrum, tuning
+       correction, comparison with key profiles, optionally a bonus for the
+       root note in the bass (808).
 
-Tempo: Onset-Kurve -> Autokorrelation -> Kamm-Auswertung über viele Schläge,
-       dazu ein weicher Prior, der Tempi im üblichen Bereich bevorzugt.
-Key:   Chroma (Tonhöhenklassen) aus dem harmonischen Anteil des Spektrums,
-       Tuning-Korrektur, Vergleich mit Tonart-Profilen, optional ein Bonus
-       für den Grundton im Bass (808).
-
-Beides sind Schätzungen. Das Tempo ist meist sehr genau, kann aber um eine
-Oktave danebenliegen (70 statt 140). Beim Key werden Dur und die parallele
-Moll-Tonart gern verwechselt. Darum liefert jedes Ergebnis auch Alternativen.
+Both are estimates. The tempo is usually very precise but can be off by an
+octave (70 instead of 140). For the key, major and its relative minor are
+easily mixed up. That is why every result also contains alternatives.
 """
+
+import re
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 from numpy.lib.stride_tricks import sliding_window_view
@@ -22,7 +22,7 @@ from .ffmpeg_tools import decode_audio
 NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
 
 # ------------------------------------------------------------
-# Tonart-Profile (Position 0 = Grundton)
+# Key profiles (position 0 = root note)
 # ------------------------------------------------------------
 
 PROFILES = {
@@ -41,20 +41,20 @@ PROFILES = {
 }
 
 # ------------------------------------------------------------
-# Standardwerte (alles per Parameter überschreibbar)
+# Defaults (every value can be overridden with a parameter)
 # ------------------------------------------------------------
 
 DEFAULTS = {
     "sample_rate": 22050,
-    "max_seconds": 240,        # länger wird nicht analysiert
-    "bpm_min": 60.0,           # Suchbereich für das Tempo
+    "max_seconds": 240,        # only this much is analyzed
+    "bpm_min": 60.0,           # search range for the tempo
     "bpm_max": 200.0,
-    "prior_center": 130.0,     # Tempo, das der Prior bevorzugt
-    "prior_width": 0.8,        # Breite in Oktaven (größer = schwächerer Prior)
-    "profile": "ks",           # "ks", "temperley" oder "both"
-    "bass_weight": 0.1,        # Bonus für den Grundton im Bass (0 = aus)
-    "minor_bias": 0.05,        # fester Bonus für Moll
-    "hpss": True,              # Schlagzeug vor der Key-Suche abschwächen
+    "prior_center": 130.0,     # tempo that the prior prefers
+    "prior_width": 0.8,        # width in octaves (larger = weaker prior)
+    "profile": "ks",           # "ks", "temperley" or "both"
+    "bass_weight": 0.1,        # bonus for the root note in the bass (0 = off)
+    "minor_bias": 0.05,        # fixed bonus for minor
+    "hpss": True,              # reduce the drums before the key search
 }
 
 
@@ -63,7 +63,7 @@ DEFAULTS = {
 # ============================================================
 
 def stft_magnitude(y, n_fft, hop, chunk=256):
-    """Betragsspektrogramm, Form (Frames, Frequenzen)."""
+    """Magnitude spectrogram, shape (frames, frequencies)."""
     pad = n_fft // 2
     y = np.pad(y, (pad, pad), mode="reflect")
 
@@ -84,9 +84,9 @@ def stft_magnitude(y, n_fft, hop, chunk=256):
 # ============================================================
 
 def onset_envelope(y, sample_rate, n_fft=2048, hop=512, n_bands=32):
-    """Wie stark setzen in jedem Zeitschritt neue Klänge ein?
+    """How strongly do new sounds start in each time step?
 
-    Gibt (kurve, frames_pro_sekunde) zurück.
+    Returns (curve, frames_per_second).
     """
     mag = stft_magnitude(y, n_fft, hop)
     freqs = np.fft.rfftfreq(n_fft, 1.0 / sample_rate)
@@ -111,11 +111,12 @@ def onset_envelope(y, sample_rate, n_fft=2048, hop=512, n_bands=32):
 
 
 def tempo_scores(envelope, fps, bpm_min, bpm_max, step=0.05, max_lag_seconds=30):
-    """Bewertet jedes Tempo: Wie gut wiederholt sich die Kurve im Schlagabstand?
+    """Score every tempo: how well does the curve repeat at the beat interval?
 
-    Für jedes Tempo wird die Autokorrelation an vielen Vielfachen des
-    Schlagabstands gemittelt. Je mehr Schläge dabei zusammenpassen, desto
-    genauer wird das Ergebnis.
+    For each tempo the autocorrelation is averaged at many multiples of the
+    beat interval. The more beats fit together, the more precise the result.
+
+    Returns (grid, scores).
     """
     n = len(envelope)
     x = envelope - envelope.mean()
@@ -123,7 +124,7 @@ def tempo_scores(envelope, fps, bpm_min, bpm_max, step=0.05, max_lag_seconds=30)
     size = 1 << int(np.ceil(np.log2(2 * n)))
     spectrum = np.fft.rfft(x, size)
     ac = np.fft.irfft(spectrum * np.conj(spectrum), size)[:n]
-    ac = ac / np.arange(n, 0, -1)          # Überlappung ausgleichen
+    ac = ac / np.arange(n, 0, -1)          # compensate for the overlap
     ac = ac / (ac[0] + 1e-12)
 
     grid = np.arange(bpm_min, bpm_max + step, step)
@@ -141,8 +142,12 @@ def tempo_scores(envelope, fps, bpm_min, bpm_max, step=0.05, max_lag_seconds=30)
     return grid, scores
 
 
-def pick_tempo_candidates(grid, scores, center, width, count=3):
-    """Wählt die besten, voneinander verschiedenen Tempi aus."""
+def pick_tempo_candidates(grid: np.ndarray, scores: np.ndarray, center: float,
+                          width: float, count: int = 3) -> List[Tuple[float, float]]:
+    """Pick the best tempos that differ from each other.
+
+    Returns a list of (bpm, score), best first.
+    """
     prior = np.exp(-0.5 * (np.log2(grid / center) / width) ** 2)
     weighted = np.maximum(scores, 0) * prior
 
@@ -157,14 +162,14 @@ def pick_tempo_candidates(grid, scores, center, width, count=3):
 
         candidates.append((round(float(grid[best]), 2), float(weighted[best])))
 
-        # alles innerhalb von 4 % um den Treffer ausschließen
+        # Exclude everything within 4% of the hit
         work[np.abs(np.log(grid / grid[best])) < 0.04] = 0
 
     return candidates
 
 
 def tempo_curve(y, sample_rate, bpm_min, bpm_max):
-    """Rohe Tempo-Bewertung (aufwendig). Gibt (grid, scores) zurück."""
+    """Raw tempo scores (expensive). Returns (grid, scores)."""
     envelope, fps = onset_envelope(y, sample_rate)
 
     if len(envelope) < 4 * fps:
@@ -173,8 +178,9 @@ def tempo_curve(y, sample_rate, bpm_min, bpm_max):
     return tempo_scores(envelope, fps, bpm_min, bpm_max)
 
 
-def choose_tempo(grid, scores, prior_center, prior_width):
-    """Wählt aus der Bewertung das Tempo und die Alternativen."""
+def choose_tempo(grid: np.ndarray, scores: np.ndarray, prior_center: float,
+                 prior_width: float) -> Dict[str, Any]:
+    """Choose the tempo and the alternatives from the scores."""
     candidates = pick_tempo_candidates(grid, scores, prior_center, prior_width)
 
     if not candidates:
@@ -198,7 +204,7 @@ def choose_tempo(grid, scores, prior_center, prior_width):
 # ============================================================
 
 def median_filter(array, size, axis):
-    """Gleitender Median entlang einer Achse (ohne scipy)."""
+    """Moving median along one axis (without scipy)."""
     half = size // 2
     pad = [(0, 0), (0, 0)]
     pad[axis] = (half, half)
@@ -229,7 +235,7 @@ def median_filter(array, size, axis):
 
 
 def harmonic_part(mag, time_size=9, freq_size=17):
-    """Schwächt Schlagzeug ab (breite, kurze Ereignisse), behält Töne."""
+    """Reduce drums (short events across many frequencies), keep tones."""
     harmonic = median_filter(mag, time_size, axis=0)
     percussive = median_filter(mag, freq_size, axis=1)
 
@@ -239,7 +245,7 @@ def harmonic_part(mag, time_size=9, freq_size=17):
 
 
 def estimate_tuning(mag, freqs):
-    """Abweichung von der 440-Hz-Stimmung in Halbtönen (-0.5 bis 0.5)."""
+    """Deviation from the 440 Hz tuning in semitones (-0.5 to 0.5)."""
     average = mag.mean(axis=0)
 
     inside = (freqs >= 80) & (freqs <= 1500)
@@ -276,7 +282,7 @@ def estimate_tuning(mag, freqs):
 
 
 def chroma_vector(mag, freqs, low, high, tuning):
-    """Fasst das Spektrum auf die 12 Tonhöhenklassen zusammen."""
+    """Combine the spectrum into the 12 pitch classes."""
     selected = (freqs >= low) & (freqs <= high)
 
     midi = 69 + 12 * np.log2(freqs[selected] / 440.0) - tuning
@@ -295,7 +301,7 @@ def chroma_vector(mag, freqs, low, high, tuning):
 
 
 def correlate_profile(chroma, profile):
-    """Ähnlichkeit (Pearson) mit dem Profil in allen 12 Verschiebungen."""
+    """Similarity (Pearson) with the profile in all 12 transpositions."""
     c = chroma - chroma.mean()
     result = np.empty(12)
 
@@ -308,7 +314,7 @@ def correlate_profile(chroma, profile):
 
 
 def key_features(y, sample_rate, hpss=True):
-    """Chroma-Merkmale (aufwendig). Gibt (chroma, bass, tuning) zurück."""
+    """Chroma features (expensive). Returns (chroma, bass, tuning)."""
     n_fft, hop = 8192, 4096
 
     mag = stft_magnitude(y, n_fft, hop)
@@ -329,11 +335,12 @@ def key_features(y, sample_rate, hpss=True):
     return chroma, bass, tuning
 
 
-def choose_key(chroma, bass, profile="both", bass_weight=0.25, minor_bias=0.0):
-    """Wählt die Tonart aus den Merkmalen.
+def choose_key(chroma: np.ndarray, bass: np.ndarray, profile: str = "both",
+               bass_weight: float = 0.25, minor_bias: float = 0.0) -> Dict[str, Any]:
+    """Choose the key from the features.
 
-    bass_weight: Bonus für Tonarten, deren Grundton im Bass stark vorkommt
-    minor_bias:  fester Bonus für Moll (Beats stehen häufiger in Moll)
+    bass_weight: bonus for keys whose root note is strong in the bass
+    minor_bias:  fixed bonus for minor (beats are more often in minor)
     """
     names = list(PROFILES) if profile == "both" else [profile]
 
@@ -346,7 +353,7 @@ def choose_key(chroma, bass, profile="both", bass_weight=0.25, minor_bias=0.0):
 
     bonus = bass_weight * bass / (bass.max() + 1e-12)
 
-    # 0-11 Dur, 12-23 Moll
+    # 0-11 major, 12-23 minor
     scores = np.concatenate([major + bonus, minor + bonus + minor_bias])
 
     order = np.argsort(scores)[::-1]
@@ -362,13 +369,13 @@ def choose_key(chroma, bass, profile="both", bass_weight=0.25, minor_bias=0.0):
 
 
 # ============================================================
-# Alles zusammen
+# Everything together
 # ============================================================
 #
-# Zwei Schritte, damit man die Einstellungen ausprobieren kann, ohne jedes
-# Mal neu zu rechnen:
-#   1. extract_features: der aufwendige Teil (einmal pro Datei)
-#   2. analyze_features: Bewertung mit beliebigen Einstellungen (sofort)
+# Two steps, so that settings can be tried out without recalculating
+# everything each time:
+#   1. extract_features: the expensive part (once per file)
+#   2. analyze_features: scoring with any settings (instant)
 
 def features_from_audio(y, sample_rate, bpm_min, bpm_max, hpss_modes=(True,)):
     if float(np.sqrt(np.mean(y.astype(np.float64) ** 2))) < 1e-4:
@@ -389,7 +396,8 @@ def features_from_audio(y, sample_rate, bpm_min, bpm_max, hpss_modes=(True,)):
     }
 
 
-def extract_features(ffmpeg, path, hpss_modes=(True,), **options):
+def extract_features(ffmpeg: str, path: str, hpss_modes: Sequence[bool] = (True,),
+                     **options: Any) -> Dict[str, Any]:
     settings = {**DEFAULTS, **options}
 
     y = decode_audio(
@@ -404,7 +412,7 @@ def extract_features(ffmpeg, path, hpss_modes=(True,), **options):
     )
 
 
-def analyze_features(features, **options):
+def analyze_features(features: Dict[str, Any], **options: Any) -> Dict[str, Any]:
     settings = {**DEFAULTS, **options}
 
     result = choose_tempo(
@@ -431,7 +439,7 @@ def analyze_features(features, **options):
     return result
 
 
-def analyze_file(ffmpeg, path, **options):
+def analyze_file(ffmpeg: str, path: str, **options: Any) -> Dict[str, Any]:
     settings = {**DEFAULTS, **options}
 
     features = extract_features(
@@ -442,7 +450,7 @@ def analyze_file(ffmpeg, path, **options):
 
 
 # ============================================================
-# Vergleich mit dem Dateinamen (Auswertung)
+# Comparison with the file name
 # ============================================================
 
 FLAT_TO_SHARP = {
@@ -451,14 +459,12 @@ FLAT_TO_SHARP = {
 }
 
 
-def parse_key_label(text):
-    """Liest Namen wie 'Fmin', 'F#m', 'Gbmaj', 'A minor' ein.
+def parse_key_label(text: str) -> Optional[Tuple[int, str]]:
+    """Read names like 'Fmin', 'F#m', 'Gbmaj', 'A minor'.
 
-    Gibt (Grundton 0-11, 'min' oder 'maj') zurück, oder None.
-    Ohne Zusatz gilt Dur, 'm' (klein geschrieben) steht für Moll.
+    Returns (root note 0-11, 'min' or 'maj'), or None.
+    Without a suffix the key is major, a lowercase 'm' means minor.
     """
-    import re
-
     match = re.fullmatch(
         r"\s*([A-Ga-g])([#b\u266f\u266d]?)\s*([A-Za-z\-]*)\s*", text or ""
     )
@@ -492,14 +498,14 @@ def parse_key_label(text):
     return NOTE_NAMES.index(note), mode
 
 
-def compare_bpm(estimate, truth):
-    """Bewertet eine Tempo-Schätzung.
+def compare_bpm(estimate: float, truth: float) -> str:
+    """Rate a tempo estimate.
 
-    'exact'   innerhalb von 0.5 BPM
-    'close'   innerhalb von 4 % (aber nicht exakt)
-    'double'  doppelt so schnell (innerhalb 4 %)
-    'half'    halb so schnell (innerhalb 4 %)
-    'wrong'   sonst
+    'exact'   within 0.5 BPM
+    'close'   within 4% (but not exact)
+    'double'  twice as fast (within 4%)
+    'half'    half as fast (within 4%)
+    'wrong'   everything else
     """
     if abs(estimate - truth) <= 0.5:
         return "exact"
@@ -516,12 +522,12 @@ def compare_bpm(estimate, truth):
     return "wrong"
 
 
-# Gewichtung nach MIREX (bekannte Bewertung für Key-Erkennung)
+# Weights from MIREX (common benchmark for key detection)
 KEY_SCORES = {"exact": 1.0, "fifth": 0.5, "relative": 0.3, "parallel": 0.2, "wrong": 0.0}
 
 
-def compare_key(estimate, truth):
-    """Bewertet eine Key-Schätzung. Beide als (Grundton, Modus)."""
+def compare_key(estimate: Tuple[int, str], truth: Tuple[int, str]) -> str:
+    """Rate a key estimate. Both as (root note, mode)."""
     est_tonic, est_mode = estimate
     true_tonic, true_mode = truth
 

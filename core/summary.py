@@ -26,18 +26,18 @@ class RenderResult:
     timer: StepTimer
 
 
-def format_bars(settings):
+def format_bars(settings: Dict[str, Any]) -> str:
     return f"bar {settings['start_bar']:g} -> bar {settings['end_bar']:g}"
 
 
-def format_warnings(warnings):
+def format_warnings(warnings: List[str]) -> str:
     return (
         "ATTENTION - YouTube limits (YOUTUBE.txt):\n"
         + "\n".join(f"- {warning}" for warning in warnings)
     )
 
 
-def build_console_text(result):
+def build_console_text(result: RenderResult) -> str:
     """Summary for the console, with full paths."""
     parts = [
         "=" * 60 + "\nDONE\n" + "=" * 60,
@@ -71,7 +71,7 @@ def build_console_text(result):
     return "\n\n".join(parts)
 
 
-def build_window_text(result):
+def build_window_text(result: RenderResult) -> str:
     """Summary for the final window, with file names and instructions."""
     parts = ["Everything has been created."]
 
@@ -116,6 +116,6 @@ def build_window_text(result):
     return "\n\n".join(parts)
 
 
-def show_summary(result):
+def show_summary(result: RenderResult) -> None:
     print("\n" + build_console_text(result))
     messagebox.showinfo("Finished", build_window_text(result))

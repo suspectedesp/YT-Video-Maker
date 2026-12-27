@@ -2,12 +2,12 @@
 
 import os
 from dataclasses import dataclass, field
-from typing import List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from .audio_sync import choose_cuts, find_alignment
 from .ffmpeg_tools import get_media_duration
 from .media_creator import create_synced_short
-from .time_utils import seconds_to_bar
+from .time_utils import StepTimer, seconds_to_bar
 
 
 @dataclass
@@ -24,7 +24,7 @@ class SyncResult:
     problem: Optional[str] = None
 
 
-def describe_offset(offset, bpm):
+def describe_offset(offset: float, bpm: float) -> str:
     """Short description of where in the beat the recording starts."""
     if offset >= 0:
         return f"the recording starts at bar {seconds_to_bar(offset, bpm):.1f} of the beat"
@@ -32,13 +32,13 @@ def describe_offset(offset, bpm):
     return f"the beat starts {-offset:.1f}s into the recording"
 
 
-def alt_path(output_file, number):
+def alt_path(output_file: str, number: int) -> str:
     base, extension = os.path.splitext(output_file)
 
     return f"{base}_ALT{number}{extension}"
 
 
-def describe_variants(files, bpm):
+def describe_variants(files: List[Tuple[str, float, float]], bpm: float) -> str:
     """Explain why there are several variants and which one is which."""
     lines = [
         "Your beat repeats (loop), so the audio fits at several "
@@ -65,8 +65,9 @@ def describe_variants(files, bpm):
     return "\n".join(lines)
 
 
-def try_synced_short(ffmpeg, ffprobe, mkv_file, audio_file, output_file,
-                     settings, bpm, timer):
+def try_synced_short(ffmpeg: str, ffprobe: str, mkv_file: str, audio_file: str,
+                     output_file: str, settings: Dict[str, Any], bpm: float,
+                     timer: StepTimer) -> SyncResult:
     """Try to align the short video with the beat automatically.
 
     Failure is not an error: it just falls back to the manual workflow

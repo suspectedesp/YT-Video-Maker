@@ -1,18 +1,18 @@
-"""Schätzt BPM und Key für mehrere Beats auf einmal.
+"""Estimate BPM and key for several beats at once.
 
-Start:
-    python analyze_beats.py                        Dateien im Fenster auswählen
-    python analyze_beats.py "D:\\Beats"             alle Audiodateien im Ordner
-    python analyze_beats.py a.mp3 b.wav            einzelne Dateien
+Start (in the project folder):
+    python analyze_beats.py                        choose files in a window
+    python analyze_beats.py "D:\\Beats"             all audio files in the folder
+    python analyze_beats.py a.mp3 b.wav            single files
     python analyze_beats.py "D:\\Beats" --calibrate
 
-Hat ein Dateiname schon BPM und Key ("Name 140 Fmin"), wird die Schätzung
-damit verglichen und am Ende steht eine Trefferquote. Dateien ohne Angaben
-bekommen einen Namensvorschlag.
+If a file name already contains BPM and key ("Name 140 Fmin"), the estimate
+is compared with it and the accuracy is shown at the end. Files without them
+get a name suggestion.
 
-Mit --calibrate probiert das Programm viele Einstellungen an den Beats mit
-Angaben im Dateinamen durch und sagt dir, welche am besten passen. Die Werte
-trägst du in config.py ein (Abschnitt "BPM- und Key-Erkennung").
+--calibrate tries many settings on the beats that have BPM and key in the
+file name and tells you which ones fit best. Put those values in
+core/config.py (section "BPM and key estimation").
 """
 
 import argparse
@@ -22,9 +22,10 @@ import sys
 import time
 from collections import Counter
 from datetime import datetime
+from typing import Any, Dict, List, Optional, Tuple
 
 try:
-    import numpy  # noqa: F401  (wird von beat_analysis gebraucht)
+    import numpy  # noqa: F401  (needed by beat_analysis)
 except ImportError:
     print("This tool needs numpy.")
     print("Install it with:  pip install -r requirements.txt")
@@ -53,10 +54,10 @@ from .time_utils import format_bpm
 
 
 # ============================================================
-# Dateien sammeln
+# Collect files
 # ============================================================
 
-def collect_files(arguments):
+def collect_files(arguments: List[str]) -> List[str]:
     files = []
 
     for argument in arguments:
@@ -72,7 +73,7 @@ def collect_files(arguments):
     return [os.path.abspath(path) for path in files]
 
 
-def choose_files_in_window():
+def choose_files_in_window() -> List[str]:
     import tkinter as tk
     from tkinter import filedialog
 
@@ -90,14 +91,15 @@ def choose_files_in_window():
 
 
 # ============================================================
-# Angaben aus dem Dateinamen
+# BPM and key from the file name
 # ============================================================
 
-def read_label(path):
-    """Liest BPM und Key aus dem Dateinamen.
+def read_label(
+    path: str,
+) -> Tuple[Optional[int], Optional[Tuple[int, str]], Optional[str], str]:
+    """Read BPM and key from the file name.
 
-    Gibt (bpm, key_tuple, key_text, beat_name) zurück. Fehlt etwas,
-    steht an der Stelle None.
+    Returns (bpm, key_tuple, key_text, beat_name). Missing values are None.
     """
     stem = os.path.splitext(os.path.basename(path))[0]
 
@@ -121,7 +123,7 @@ def key_text(tuple_):
 
 
 # ============================================================
-# Einstellungen
+# Settings
 # ============================================================
 
 def parse_arguments():
@@ -170,11 +172,11 @@ def apply_overrides(settings, args):
 
 
 # ============================================================
-# Analyse
+# Analysis
 # ============================================================
 
 def extract_all(ffmpeg, paths, settings, hpss_modes):
-    """Berechnet die Merkmale aller Dateien. Fehler bremsen nicht den Rest."""
+    """Compute the features of all files. A failed file does not stop the rest."""
     items = []
     start = time.time()
 
@@ -217,8 +219,9 @@ def labeled_features(items):
     return labeled
 
 
-def build_rows(items, settings):
-    """Bewertet alle Dateien mit den aktuellen Einstellungen."""
+def build_rows(items: List[Dict[str, Any]],
+               settings: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Rate all files with the current settings."""
     rows = []
 
     for item in items:
@@ -268,7 +271,7 @@ def build_rows(items, settings):
 
 
 # ============================================================
-# Ausgabe
+# Output
 # ============================================================
 
 def bpm_check_text(row):
@@ -398,7 +401,7 @@ def print_summary(rows):
             )
 
 
-def write_csv(rows, path):
+def write_csv(rows: List[Dict[str, Any]], path: str) -> None:
     with open(path, "w", newline="", encoding="utf-8-sig") as file:
         writer = csv.writer(file, delimiter=";")
 
@@ -444,7 +447,7 @@ def wait_for_enter(interactive):
         input("\nPress Enter to close.")
 
 
-def main():
+def main() -> int:
     args = parse_arguments()
     interactive = not args.paths
 

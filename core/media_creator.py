@@ -1,8 +1,9 @@
-"""Create the three media files: normal video, short MP3, short video."""
+"""Create the media files: thumbnail, normal video, short MP3, short videos."""
 
 import os
 import subprocess
 from collections import namedtuple
+from typing import Optional
 
 from .config import (
     NORMAL_WIDTH, NORMAL_HEIGHT,
@@ -30,7 +31,7 @@ ShortCrop = namedtuple(
 )
 
 
-def build_fade_filter(duration):
+def build_fade_filter(duration: float) -> Optional[str]:
     """FFmpeg audio filter for fade in/out, or None if both are off.
 
     If the clip is too short for both fades, they are scaled down
@@ -63,7 +64,7 @@ def build_fade_filter(duration):
     return ",".join(filters)
 
 
-def create_thumbnail(ffmpeg, image_file, output_file):
+def create_thumbnail(ffmpeg: str, image_file: str, output_file: str) -> None:
     """1280x720 JPG thumbnail from the artwork, under the YouTube size limit.
 
     Starts at high quality and lowers it step by step until the file is
@@ -115,7 +116,8 @@ def create_thumbnail(ffmpeg, image_file, output_file):
     )
 
 
-def create_normal_video(ffmpeg, image_file, audio_file, output_file):
+def create_normal_video(ffmpeg: str, image_file: str, audio_file: str,
+                        output_file: str) -> None:
     """1920x1080 video from artwork + the full beat."""
     print("\nCreating 1920x1080 video...")
     print(f"Still image at {STILL_FPS:g} fps ({STILL_PRESET})")
@@ -150,7 +152,8 @@ def create_normal_video(ffmpeg, image_file, audio_file, output_file):
     run_command(command)
 
 
-def create_short_mp3(ffmpeg, audio_file, output_file, start_time, end_time):
+def create_short_mp3(ffmpeg: str, audio_file: str, output_file: str,
+                     start_time: float, end_time: float) -> None:
     """Cut the chosen section of the beat as MP3."""
     duration = end_time - start_time
 
@@ -181,7 +184,8 @@ def create_short_mp3(ffmpeg, audio_file, output_file, start_time, end_time):
     run_command(command)
 
 
-def get_short_crop(source_width, source_height, crop_position=SHORT_CROP_POSITION):
+def get_short_crop(source_width: int, source_height: int,
+                   crop_position: float = SHORT_CROP_POSITION) -> ShortCrop:
     """Compute the 9:16 crop (used for both preview and rendering)."""
     scaled_width = source_width * SHORT_HEIGHT / source_height
 
@@ -217,7 +221,8 @@ def get_short_crop(source_width, source_height, crop_position=SHORT_CROP_POSITIO
     )
 
 
-def build_short_crop_filter(source_width, source_height, crop_position=SHORT_CROP_POSITION):
+def build_short_crop_filter(source_width: int, source_height: int,
+                            crop_position: float = SHORT_CROP_POSITION) -> str:
     """The complete FFmpeg filter for the short."""
     crop = get_short_crop(source_width, source_height, crop_position)
 
@@ -227,9 +232,11 @@ def build_short_crop_filter(source_width, source_height, crop_position=SHORT_CRO
     )
 
 
-def create_synced_short(ffmpeg, ffprobe, mkv_file, audio_file, output_file,
-                        video_start, audio_start, duration,
-                        crop_position=SHORT_CROP_POSITION):
+def create_synced_short(ffmpeg: str, ffprobe: str, mkv_file: str,
+                        audio_file: str, output_file: str,
+                        video_start: float, audio_start: float,
+                        duration: float,
+                        crop_position: float = SHORT_CROP_POSITION) -> None:
     """1080x1920 short cut to the beat section, WITH beat audio.
 
     video_start: start time in the MKV (seconds)
@@ -276,8 +283,9 @@ def create_synced_short(ffmpeg, ffprobe, mkv_file, audio_file, output_file,
     run_command(command)
 
 
-def create_short_from_mkv(ffmpeg, ffprobe, mkv_file, output_file,
-                          crop_position=SHORT_CROP_POSITION):
+def create_short_from_mkv(ffmpeg: str, ffprobe: str, mkv_file: str,
+                          output_file: str,
+                          crop_position: float = SHORT_CROP_POSITION) -> None:
     """1080x1920 short from the full MKV (no audio, no trimming)."""
     mkv_duration = get_media_duration(ffprobe, mkv_file)
 

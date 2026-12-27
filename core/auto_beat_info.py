@@ -10,22 +10,25 @@ major/minor.
 import os
 import tkinter as tk
 from tkinter import messagebox
+from typing import Any, Dict, Optional, Tuple, Union
 
 from . import config
 from .config import BPM_LIMITS, LOW_KEY_CONFIDENCE
 from .time_utils import format_bpm
 from .ui_utils import center_window
 
+Number = Union[int, float]
+
 
 # ============================================================
 # SETTINGS
 # ============================================================
 
-def analysis_settings():
+def analysis_settings() -> Dict[str, Any]:
     """Analysis settings from core/config.py.
 
     Settings missing there fall back to the defaults of beat_analysis, so
-    this works even if the ANALYSIS_* block was never added to config.py.
+    this also works with a config.py from an older version.
     """
     from .beat_analysis import DEFAULTS
 
@@ -51,7 +54,7 @@ def analysis_settings():
 # VALUE HELPERS (no window needed)
 # ============================================================
 
-def normalize_bpm(value):
+def normalize_bpm(value: float) -> Number:
     """140.02 -> 140, 113.3 stays 113.3."""
     if abs(value - round(value)) <= 0.25:
         return int(round(value))
@@ -59,7 +62,7 @@ def normalize_bpm(value):
     return round(float(value), 1)
 
 
-def relative_key(label):
+def relative_key(label: str) -> Optional[str]:
     """Fmin -> G#maj, G#maj -> Fmin. None if the label cannot be read."""
     from .beat_analysis import NOTE_NAMES, parse_key_label
 
@@ -76,14 +79,14 @@ def relative_key(label):
     return NOTE_NAMES[(tonic - 3) % 12] + "min"
 
 
-def read_values(bpm_text, key_text):
+def read_values(bpm_text: str, key_text: str) -> Tuple[Number, str]:
     """Check the user's input. Returns (bpm, key) or raises ValueError."""
     from .beat_analysis import NOTE_NAMES, parse_key_label
 
     try:
         bpm = float(bpm_text.strip().replace(",", "."))
-    except ValueError:
-        raise ValueError("The BPM must be a number, for example 140.")
+    except ValueError as error:
+        raise ValueError("The BPM must be a number, for example 140.") from error
 
     low, high = BPM_LIMITS
 
@@ -111,6 +114,7 @@ PADDING = {"padx": 12, "pady": 6}
 
 def build_tempo_section(window, bpm_var, candidates):
     """Returns the BPM entry field."""
+
     def scale_bpm(factor):
         try:
             value = float(bpm_var.get().strip().replace(",", ".")) * factor
@@ -213,7 +217,8 @@ def build_buttons(window, confirm, cancel):
     )
 
 
-def ask_confirmation(root, file_name, result):
+def ask_confirmation(root: tk.Tk, file_name: str,
+                     result: Dict[str, Any]) -> Optional[Tuple[Number, str]]:
     """Show the estimate and let the user correct it.
 
     Returns (bpm, key), or None if the window was cancelled.
@@ -277,14 +282,16 @@ def ask_confirmation(root, file_name, result):
 # ENTRY POINT FOR main.py
 # ============================================================
 
-def estimate_beat_info(ffmpeg, audio_file):
+def estimate_beat_info(ffmpeg: str, audio_file: str) -> Dict[str, Any]:
     """Run the analysis. Raises ImportError if numpy is missing."""
     from .beat_analysis import analyze_file
 
     return analyze_file(ffmpeg, audio_file, **analysis_settings())
 
 
-def detect_beat_info(root, ffmpeg, audio_file, filename_error):
+def detect_beat_info(
+    root: tk.Tk, ffmpeg: str, audio_file: str, filename_error: Exception,
+) -> Tuple[Optional[Tuple[str, Number, str]], Optional[str]]:
     """Estimate name, BPM and key for a file whose name does not contain them.
 
     Returns (info, cancel_reason):

@@ -3,6 +3,7 @@
 import os
 import re
 from tkinter import filedialog
+from typing import List, Tuple
 
 from .config import (
     AFTER_TIMESTAMPS,
@@ -14,7 +15,7 @@ from .config import (
 )
 
 
-def get_beat_info(audio_file):
+def get_beat_info(audio_file: str) -> Tuple[str, int, str]:
     """Read name, BPM and key from the file name.
 
     Allowed formats:
@@ -74,7 +75,7 @@ def get_beat_info(audio_file):
     return " ".join(beat_name_parts), bpm, key
 
 
-def find_shorts_file(beat_folder):
+def find_shorts_file(beat_folder: str) -> str:
     """Look for shorts.txt in the project folder, core/ and the beat's folder.
 
     Asks the user if it's missing.
@@ -105,7 +106,7 @@ def find_shorts_file(beat_folder):
     return shorts_file
 
 
-def build_youtube_text(timestamps_text, beat_name):
+def build_youtube_text(timestamps_text: str, beat_name: str) -> str:
     """Assemble the description: before + timestamps + after."""
     parts = [
         BEFORE_TIMESTAMPS.strip("\r\n"),
@@ -121,7 +122,7 @@ def build_youtube_text(timestamps_text, beat_name):
     return text.replace("BEATNAME", beat_name)
 
 
-def check_youtube_text(text):
+def check_youtube_text(text: str) -> List[str]:
     """Check the description against YouTube's limits.
 
     Returns a list of warnings (empty = everything is fine).
@@ -156,7 +157,8 @@ def check_youtube_text(text):
     return warnings
 
 
-def create_youtube_file(shorts_file, output_folder, beat_name):
+def create_youtube_file(shorts_file: str, output_folder: str,
+                        beat_name: str) -> Tuple[str, List[str]]:
     """Create YOUTUBE.txt: BEFORE_TIMESTAMPS + shorts.txt + AFTER_TIMESTAMPS.
 
     BEATNAME is replaced with the beat name in all parts.

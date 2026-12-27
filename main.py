@@ -12,7 +12,7 @@ import sys
 import tkinter as tk
 from dataclasses import dataclass
 from tkinter import filedialog, messagebox
-from typing import Any, Dict, Union
+from typing import Any, Dict, Optional, Union
 
 from core.auto_beat_info import detect_beat_info
 from core.beat_info import create_youtube_file, find_shorts_file, get_beat_info
@@ -53,7 +53,7 @@ class Inputs:
 # HELPERS
 # ============================================================
 
-def report_cancel(reason):
+def report_cancel(reason: str) -> None:
     """Report a cancellation in the console and in a dialog."""
     print(f"\nCancelled: {reason}")
 
@@ -63,7 +63,7 @@ def report_cancel(reason):
     )
 
 
-def open_folder(path):
+def open_folder(path: str) -> None:
     """Open the folder in the file explorer."""
     try:
         if sys.platform.startswith("win"):
@@ -80,7 +80,7 @@ def open_folder(path):
 # COLLECT ALL INPUTS
 # ============================================================
 
-def collect_inputs(root, ffmpeg, ffprobe):
+def collect_inputs(root: tk.Tk, ffmpeg: str, ffprobe: str) -> Optional[Inputs]:
     """Ask for everything up front.
 
     Returns None if the user cancelled or an input cannot be used (the
@@ -195,7 +195,7 @@ def collect_inputs(root, ffmpeg, ffprobe):
 # RENDER (no further interaction)
 # ============================================================
 
-def render(ffmpeg, ffprobe, inputs):
+def render(ffmpeg: str, ffprobe: str, inputs: Inputs) -> Optional[RenderResult]:
     """Create all files.
 
     Returns None if a step failed (the error has already been shown).
@@ -320,7 +320,7 @@ def render(ffmpeg, ffprobe, inputs):
 # MAIN
 # ============================================================
 
-def main():
+def main() -> None:
     print("=" * 60)
     print("TYPE BEAT VIDEO MAKER")
     print("=" * 60)

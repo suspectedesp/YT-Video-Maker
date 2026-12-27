@@ -11,6 +11,7 @@ import shutil
 import tempfile
 import tkinter as tk
 from tkinter import filedialog
+from typing import List, Optional, Sequence, Tuple
 
 from .config import AUTO_FIND_FILES
 from .ffmpeg_tools import (
@@ -32,14 +33,14 @@ LIST_ROWS = 6
 # Helpers
 # ============================================================
 
-def dialog_filetypes(label, extensions):
+def dialog_filetypes(label: str, extensions: Sequence[str]) -> List[Tuple[str, str]]:
     """Filetypes for a file dialog, e.g. ("Audio files", "*.mp3 *.wav ...")."""
     patterns = " ".join(f"*{ext} *{ext.upper()}" for ext in extensions)
 
     return [(label, patterns), ("All files", "*.*")]
 
 
-def format_size(num_bytes):
+def format_size(num_bytes: int) -> str:
     size = float(num_bytes)
 
     for unit in ("B", "KB", "MB"):
@@ -51,7 +52,8 @@ def format_size(num_bytes):
     return f"{size:.1f} GB"
 
 
-def find_candidates(folder, extensions, beat_name):
+def find_candidates(folder: str, extensions: Sequence[str],
+                    beat_name: str) -> List[str]:
     """Files with one of the extensions directly inside `folder`.
 
     Order: file names that contain the beat name first, then the newest
@@ -347,8 +349,9 @@ class ConfirmDialog:
         self.window.destroy()
 
 
-def confirm_candidate(root, ffmpeg, ffprobe, kind, candidates, folder,
-                      allow_skip=False):
+def confirm_candidate(root: tk.Tk, ffmpeg: str, ffprobe: str, kind: str,
+                      candidates: List[str], folder: str,
+                      allow_skip: bool = False) -> Tuple[str, Optional[str]]:
     """Show the window. Returns ("use", path), ("manual", None) or ("skip", None)."""
     dialog = ConfirmDialog(
         root, ffmpeg, ffprobe, kind, candidates, folder, allow_skip
@@ -366,8 +369,9 @@ def confirm_candidate(root, ffmpeg, ffprobe, kind, candidates, folder,
 # Entry point for main.py
 # ============================================================
 
-def select_file(root, ffmpeg, ffprobe, kind, folder, beat_name,
-                extensions, manual_title, manual_label, allow_skip=False):
+def select_file(root: tk.Tk, ffmpeg: str, ffprobe: str, kind: str, folder: str,
+                beat_name: str, extensions: Sequence[str], manual_title: str,
+                manual_label: str, allow_skip: bool = False) -> str:
     """Find a file of the given kind next to the beat, or ask for it.
 
     kind:        "image" or "video" (decides the preview)

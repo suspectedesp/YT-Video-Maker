@@ -1,7 +1,9 @@
 """Helpers shared by the windows."""
 
+import tkinter as tk
 
-def center_window(window):
+
+def center_window(window: tk.Toplevel) -> None:
     """Center the window horizontally, a bit above the middle of the screen."""
     window.update_idletasks()
 

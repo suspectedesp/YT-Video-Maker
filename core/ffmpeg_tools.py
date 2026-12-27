@@ -4,11 +4,15 @@ import os
 import shutil
 import subprocess
 import sys
+from typing import TYPE_CHECKING, Any, List, Optional, Tuple
 
 from .config import BASE_FOLDER, CORE_FOLDER
 
+if TYPE_CHECKING:
+    import numpy
 
-def find_ffmpeg():
+
+def find_ffmpeg() -> Tuple[Optional[str], Optional[str]]:
     """Look for ffmpeg/ffprobe in the project folder, core/ and PATH.
 
     Returns (ffmpeg, ffprobe), or (None, None) if nothing was found.
@@ -31,7 +35,7 @@ def find_ffmpeg():
     return None, None
 
 
-def run_command(command):
+def run_command(command: List[str]) -> None:
     """Run an FFmpeg command and raise an error if it fails."""
     print("\nRunning FFmpeg...")
 
@@ -41,7 +45,7 @@ def run_command(command):
         raise RuntimeError("FFmpeg returned an error.")
 
 
-def get_media_duration(ffprobe, media_file):
+def get_media_duration(ffprobe: str, media_file: str) -> float:
     """Length of an audio/video file in seconds."""
     command = [
         ffprobe,
@@ -58,12 +62,15 @@ def get_media_duration(ffprobe, media_file):
 
     try:
         return float(result.stdout.strip())
-    except ValueError:
-        raise RuntimeError(f"Could not determine the duration of:\n\n{media_file}")
+    except ValueError as error:
+        raise RuntimeError(
+            f"Could not determine the duration of:\n\n{media_file}"
+        ) from error
 
 
-def decode_audio(ffmpeg, media_file, sample_rate, dtype, error_message,
-                 max_seconds=None, allow_empty=False):
+def decode_audio(ffmpeg: str, media_file: str, sample_rate: int, dtype: Any,
+                 error_message: str, max_seconds: Optional[float] = None,
+                 allow_empty: bool = False) -> "numpy.ndarray":
     """Read the audio as a mono signal (numpy array of the given dtype).
 
     Raises RuntimeError(error_message) if FFmpeg fails, or if there is no
@@ -90,8 +97,9 @@ def decode_audio(ffmpeg, media_file, sample_rate, dtype, error_message,
     return np.frombuffer(result.stdout, dtype="<f4").astype(dtype)
 
 
-def extract_frame(ffmpeg, video_file, seconds, output_png, width,
-                  max_height=None):
+def extract_frame(ffmpeg: str, video_file: str, seconds: float,
+                  output_png: str, width: int,
+                  max_height: Optional[int] = None) -> None:
     """Save a single frame (or an image) as PNG (for the preview).
 
     With max_height the picture is scaled to fit into width x max_height
@@ -133,7 +141,7 @@ def extract_frame(ffmpeg, video_file, seconds, output_png, width,
         )
 
 
-def get_video_resolution(ffprobe, video_file):
+def get_video_resolution(ffprobe: str, video_file: str) -> Tuple[int, int]:
     """Resolution (width, height) of the first video stream."""
     command = [
         ffprobe,
@@ -154,5 +162,5 @@ def get_video_resolution(ffprobe, video_file):
         first_line = result.stdout.strip().splitlines()[0]
         width, height = first_line.split("x")[:2]
         return int(width), int(height)
-    except Exception:
-        raise RuntimeError("Could not determine video resolution.")
+    except Exception as error:
+        raise RuntimeError("Could not determine video resolution.") from error

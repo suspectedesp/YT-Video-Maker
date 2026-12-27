@@ -2,6 +2,7 @@
 
 import itertools
 from collections import Counter
+from typing import Any, Dict, List, Tuple
 
 from .beat_analysis import (
     KEY_SCORES,
@@ -14,7 +15,7 @@ from .beat_analysis import (
 
 
 def tempo_trial(items, center, width):
-    """Ergebnis für ein Tempo-Prior: (Punkte, Zähler)."""
+    """Result for one tempo prior: (score, counts)."""
     counts = Counter(
         compare_bpm(choose_tempo(f["grid"], f["scores"], center, width)["bpm"], bpm)
         for f, bpm in items
@@ -24,7 +25,7 @@ def tempo_trial(items, center, width):
 
 
 def key_trial(items, profile, bass_weight, minor_bias, hpss):
-    """Ergebnis für Key-Einstellungen: (gewichtete Wertung, Zähler)."""
+    """Result for one set of key settings: (weighted score, counts)."""
     counts = Counter()
     total = 0.0
 
@@ -50,7 +51,7 @@ def calibrate_tempo(items, settings):
     ):
         score, counts = tempo_trial(items, center, width)
 
-        # Bei gleicher Punktzahl gewinnt, was den aktuellen Werten am nächsten ist
+        # At equal scores the values closest to the current ones win
         distance = abs(center - current[0]) / 100 + abs(width - current[1])
 
         options.append((-score, distance, center, width, counts))
@@ -136,7 +137,7 @@ def calibrate_key(items, settings):
     ]
 
 
-def calibrate(labeled, settings):
+def calibrate(labeled: List[Tuple], settings: Dict[str, Any]) -> None:
     """Print the settings that fit the labeled beats best.
 
     labeled: list of (features, bpm, key); bpm and key come from the file

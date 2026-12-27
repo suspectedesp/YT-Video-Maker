@@ -12,6 +12,7 @@ Requires numpy (pip install numpy). Without numpy this step is skipped.
 """
 
 import subprocess
+from typing import List, Optional, Tuple
 
 from .config import (
     SYNC_AMBIGUOUS_RATIO,
@@ -27,7 +28,7 @@ from .ffmpeg_tools import decode_audio
 COVER_TOLERANCE = 0.05
 
 
-def has_audio_stream(ffprobe, media_file):
+def has_audio_stream(ffprobe: str, media_file: str) -> bool:
     command = [
         ffprobe,
         "-v", "error",
@@ -92,7 +93,8 @@ def cross_correlate(np, reference, query, max_peaks=12):
     return peaks
 
 
-def find_alignment(ffmpeg, ffprobe, mkv_file, audio_file):
+def find_alignment(ffmpeg: str, ffprobe: str, mkv_file: str,
+                   audio_file: str) -> Tuple[List[float], str]:
     """Try to find out how the MKV fits the beat.
 
     Returns (offsets, message).
@@ -167,7 +169,9 @@ def find_alignment(ffmpeg, ffprobe, mkv_file, audio_file):
     )
 
 
-def plan_synced_cut(offset, start_time, end_time, mkv_duration):
+def plan_synced_cut(
+    offset: float, start_time: float, end_time: float, mkv_duration: float,
+) -> Tuple[Optional[float], Optional[str]]:
     """Check whether the MKV covers the chosen beat section.
 
     Returns (video_start, None), or (None, reason).
@@ -186,7 +190,10 @@ def plan_synced_cut(offset, start_time, end_time, mkv_duration):
     return max(0.0, video_start), None
 
 
-def choose_cuts(offsets, start_time, end_time, mkv_duration):
+def choose_cuts(
+    offsets: List[float], start_time: float, end_time: float,
+    mkv_duration: float,
+) -> Tuple[List[Tuple[float, float]], Optional[str]]:
     """Pick the possible positions where the MKV covers the bars.
 
     Returns (list, problem). The list holds (offset, video_start), most
