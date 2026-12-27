@@ -8,13 +8,13 @@ major/minor.
 """
 
 import os
+import tkinter as tk
 from tkinter import messagebox
 
-# Tempo und Key ausserhalb dieser Grenzen werden nicht akzeptiert
-BPM_LIMITS = (40, 300)
-
-# Darunter gilt die Key-Schaetzung als unsicher (Abstand zur zweitbesten Tonart)
-LOW_KEY_CONFIDENCE = 0.05
+from . import config
+from .config import BPM_LIMITS, LOW_KEY_CONFIDENCE
+from .time_utils import format_bpm
+from .ui_utils import center_window
 
 
 # ============================================================
@@ -27,7 +27,6 @@ def analysis_settings():
     Settings missing there fall back to the defaults of beat_analysis, so
     this works even if the ANALYSIS_* block was never added to config.py.
     """
-    from . import config
     from .beat_analysis import DEFAULTS
 
     names = {
@@ -58,10 +57,6 @@ def normalize_bpm(value):
         return int(round(value))
 
     return round(float(value), 1)
-
-
-def format_bpm(value):
-    return f"{value:g}" if abs(value - round(value)) < 0.05 else f"{value:.1f}"
 
 
 def relative_key(label):
@@ -111,38 +106,11 @@ def read_values(bpm_text, key_text):
 # CONFIRMATION WINDOW
 # ============================================================
 
-def ask_confirmation(root, file_name, result):
-    """Show the estimate and let the user correct it.
+PADDING = {"padx": 12, "pady": 6}
 
-    Returns (bpm, key), or None if the window was cancelled.
-    """
-    import tkinter as tk
 
-    window = tk.Toplevel(root)
-    window.title("BPM and key")
-    window.resizable(False, False)
-
-    answer = {"value": None}
-
-    bpm_var = tk.StringVar(value=format_bpm(normalize_bpm(result["bpm"])))
-    key_var = tk.StringVar(value=result["key"])
-
-    def finish(value):
-        answer["value"] = value
-        window.destroy()
-
-    def confirm(event=None):
-        try:
-            values = read_values(bpm_var.get(), key_var.get())
-        except ValueError as error:
-            messagebox.showerror("Invalid input", str(error), parent=window)
-            return
-
-        finish(values)
-
-    def cancel(event=None):
-        finish(None)
-
+def build_tempo_section(window, bpm_var, candidates):
+    """Returns the BPM entry field."""
     def scale_bpm(factor):
         try:
             value = float(bpm_var.get().strip().replace(",", ".")) * factor
@@ -151,31 +119,8 @@ def ask_confirmation(root, file_name, result):
 
         bpm_var.set(format_bpm(normalize_bpm(value)))
 
-    def switch_to_relative():
-        other = relative_key(key_var.get())
-
-        if other:
-            key_var.set(other)
-
-    window.protocol("WM_DELETE_WINDOW", cancel)
-    window.bind("<Escape>", cancel)
-    window.bind("<Return>", confirm)
-
-    padding = {"padx": 12, "pady": 6}
-
-    tk.Label(
-        window,
-        text=(
-            f"'{file_name}' has no BPM and key in its name.\n"
-            "They were estimated from the audio. Please check them."
-        ),
-        justify="left",
-    ).pack(anchor="w", **padding)
-
-    # --- BPM ------------------------------------------------
-
     bpm_frame = tk.LabelFrame(window, text="Tempo")
-    bpm_frame.pack(fill="x", **padding)
+    bpm_frame.pack(fill="x", **PADDING)
 
     tk.Label(bpm_frame, text="BPM:").grid(row=0, column=0, padx=(12, 4), pady=8)
     bpm_entry = tk.Entry(bpm_frame, textvariable=bpm_var, width=8)
@@ -188,7 +133,7 @@ def ask_confirmation(root, file_name, result):
         row=0, column=3, padx=2
     )
 
-    alternatives = result["bpm_candidates"][1:3]
+    alternatives = candidates[1:3]
 
     if alternatives:
         tk.Label(bpm_frame, text="Other candidates:").grid(
@@ -210,10 +155,18 @@ def ask_confirmation(root, file_name, result):
         fg="gray40", justify="left", wraplength=470,
     ).grid(row=1, column=0, columnspan=8, sticky="w", padx=12, pady=(0, 8))
 
-    # --- Key ------------------------------------------------
+    return bpm_entry
+
+
+def build_key_section(window, key_var, result):
+    def switch_to_relative():
+        other = relative_key(key_var.get())
+
+        if other:
+            key_var.set(other)
 
     key_frame = tk.LabelFrame(window, text="Key")
-    key_frame.pack(fill="x", **padding)
+    key_frame.pack(fill="x", **PADDING)
 
     tk.Label(key_frame, text="Key:").grid(row=0, column=0, padx=(12, 4), pady=8)
     tk.Entry(key_frame, textvariable=key_var, width=8).grid(row=0, column=1, pady=8)
@@ -247,8 +200,8 @@ def ask_confirmation(root, file_name, result):
         key_frame, text=key_note, fg="gray40", justify="left", wraplength=470,
     ).grid(row=1, column=0, columnspan=8, sticky="w", padx=12, pady=(0, 8))
 
-    # --- Buttons --------------------------------------------
 
+def build_buttons(window, confirm, cancel):
     buttons = tk.Frame(window)
     buttons.pack(fill="x", padx=12, pady=(6, 12))
 
@@ -259,11 +212,55 @@ def ask_confirmation(root, file_name, result):
         side="right", padx=(0, 8)
     )
 
-    window.update_idletasks()
 
-    x = max(0, (window.winfo_screenwidth() - window.winfo_reqwidth()) // 2)
-    y = max(0, (window.winfo_screenheight() - window.winfo_reqheight()) // 3)
-    window.geometry(f"+{x}+{y}")
+def ask_confirmation(root, file_name, result):
+    """Show the estimate and let the user correct it.
+
+    Returns (bpm, key), or None if the window was cancelled.
+    """
+    window = tk.Toplevel(root)
+    window.title("BPM and key")
+    window.resizable(False, False)
+
+    answer = {"value": None}
+
+    bpm_var = tk.StringVar(value=format_bpm(normalize_bpm(result["bpm"])))
+    key_var = tk.StringVar(value=result["key"])
+
+    def finish(value):
+        answer["value"] = value
+        window.destroy()
+
+    def confirm(event=None):
+        try:
+            values = read_values(bpm_var.get(), key_var.get())
+        except ValueError as error:
+            messagebox.showerror("Invalid input", str(error), parent=window)
+            return
+
+        finish(values)
+
+    def cancel(event=None):
+        finish(None)
+
+    window.protocol("WM_DELETE_WINDOW", cancel)
+    window.bind("<Escape>", cancel)
+    window.bind("<Return>", confirm)
+
+    tk.Label(
+        window,
+        text=(
+            f"'{file_name}' has no BPM and key in its name.\n"
+            "They were estimated from the audio. Please check them."
+        ),
+        justify="left",
+    ).pack(anchor="w", **PADDING)
+
+    bpm_entry = build_tempo_section(window, bpm_var, result["bpm_candidates"])
+    build_key_section(window, key_var, result)
+    build_buttons(window, confirm, cancel)
+
+    center_window(window)
 
     window.lift()
     window.focus_force()

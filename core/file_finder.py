@@ -19,6 +19,7 @@ from .ffmpeg_tools import (
     get_video_resolution,
 )
 from .time_utils import format_time
+from .ui_utils import center_window
 
 PREVIEW_WIDTH = 480
 PREVIEW_HEIGHT = 300
@@ -114,7 +115,6 @@ class ConfirmDialog:
         self.listbox = None
 
         noun = "artwork" if kind == "image" else "video"
-        count = len(candidates)
 
         window = tk.Toplevel(root)
         self.window = window
@@ -126,7 +126,23 @@ class ConfirmDialog:
 
         pad = {"padx": 12, "pady": 6}
 
-        # --- Question ------------------------------------------
+        self.build_question(window, noun, folder, pad)
+
+        if len(candidates) > 1:
+            self.build_list(window, pad)
+
+        self.build_preview(window)
+        self.build_buttons(window, allow_skip)
+
+        self.show(window)
+        self.show_selected()
+
+    # --------------------------------------------------------
+    # Layout
+    # --------------------------------------------------------
+
+    def build_question(self, window, noun, folder, pad):
+        count = len(self.candidates)
 
         if count == 1:
             header = (
@@ -148,38 +164,37 @@ class ConfirmDialog:
             wraplength=PREVIEW_WIDTH,
         ).pack(anchor="w", padx=12)
 
-        # --- List (only if there are several) ------------------
+    def build_list(self, window, pad):
+        count = len(self.candidates)
 
-        if count > 1:
-            list_frame = tk.Frame(window)
-            list_frame.pack(fill="x", **pad)
+        list_frame = tk.Frame(window)
+        list_frame.pack(fill="x", **pad)
 
-            self.listbox = tk.Listbox(
-                list_frame,
-                height=min(count, LIST_ROWS),
-                width=60,
-                exportselection=False,
-                activestyle="none",
-            )
+        self.listbox = tk.Listbox(
+            list_frame,
+            height=min(count, LIST_ROWS),
+            width=60,
+            exportselection=False,
+            activestyle="none",
+        )
 
-            for path in candidates:
-                self.listbox.insert("end", os.path.basename(path))
+        for path in self.candidates:
+            self.listbox.insert("end", os.path.basename(path))
 
-            self.listbox.pack(side="left", fill="x", expand=True)
+        self.listbox.pack(side="left", fill="x", expand=True)
 
-            if count > LIST_ROWS:
-                scrollbar = tk.Scrollbar(list_frame, command=self.listbox.yview)
-                scrollbar.pack(side="right", fill="y")
-                self.listbox.config(yscrollcommand=scrollbar.set)
+        if count > LIST_ROWS:
+            scrollbar = tk.Scrollbar(list_frame, command=self.listbox.yview)
+            scrollbar.pack(side="right", fill="y")
+            self.listbox.config(yscrollcommand=scrollbar.set)
 
-            self.listbox.selection_set(0)
-            self.listbox.bind(
-                "<<ListboxSelect>>", lambda event: self.show_selected()
-            )
-            self.listbox.bind("<Double-Button-1>", lambda event: self.use())
+        self.listbox.selection_set(0)
+        self.listbox.bind(
+            "<<ListboxSelect>>", lambda event: self.show_selected()
+        )
+        self.listbox.bind("<Double-Button-1>", lambda event: self.use())
 
-        # --- Preview -------------------------------------------
-
+    def build_preview(self, window):
         self.canvas = tk.Canvas(
             window, width=PREVIEW_WIDTH, height=PREVIEW_HEIGHT,
             bg="black", highlightthickness=0,
@@ -192,14 +207,13 @@ class ConfirmDialog:
         )
         self.info_label.pack(anchor="w", padx=12, pady=(0, 6))
 
-        # --- Buttons -------------------------------------------
-
+    def build_buttons(self, window, allow_skip):
         buttons = tk.Frame(window)
         buttons.pack(fill="x", padx=12, pady=(6, 12))
 
         tk.Button(
             buttons,
-            text="Yes, use this one" if count == 1 else "Use selected",
+            text="Yes, use this one" if len(self.candidates) == 1 else "Use selected",
             width=16, command=self.use,
         ).pack(side="right")
 
@@ -212,19 +226,12 @@ class ConfirmDialog:
                 buttons, text="No video", width=12, command=self.skip
             ).pack(side="right", padx=(0, 8))
 
-        self.show(window)
-        self.show_selected()
-
     # --------------------------------------------------------
     # Window
     # --------------------------------------------------------
 
     def show(self, window):
-        window.update_idletasks()
-
-        x = max(0, (window.winfo_screenwidth() - window.winfo_reqwidth()) // 2)
-        y = max(0, (window.winfo_screenheight() - window.winfo_reqheight()) // 3)
-        window.geometry(f"+{x}+{y}")
+        center_window(window)
 
         window.lift()
         window.focus_force()

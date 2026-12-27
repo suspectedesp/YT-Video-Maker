@@ -74,11 +74,6 @@ def get_beat_info(audio_file):
     return " ".join(beat_name_parts), bpm, key
 
 
-def get_beat_name(audio_file):
-    """Beat name only (see get_beat_info)."""
-    return get_beat_info(audio_file)[0]
-
-
 def find_shorts_file(beat_folder):
     """Look for shorts.txt in the project folder, core/ and the beat's folder.
 

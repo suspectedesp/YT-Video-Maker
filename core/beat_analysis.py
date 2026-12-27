@@ -14,10 +14,10 @@ Oktave danebenliegen (70 statt 140). Beim Key werden Dur und die parallele
 Moll-Tonart gern verwechselt. Darum liefert jedes Ergebnis auch Alternativen.
 """
 
-import subprocess
-
 import numpy as np
 from numpy.lib.stride_tricks import sliding_window_view
+
+from .ffmpeg_tools import decode_audio
 
 NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
 
@@ -59,29 +59,8 @@ DEFAULTS = {
 
 
 # ============================================================
-# Audio lesen
+# Spectrum
 # ============================================================
-
-def decode_audio(ffmpeg, path, sample_rate, max_seconds=None):
-    """Liest eine Audiodatei als Mono-Signal (float32)."""
-    command = [ffmpeg, "-v", "error"]
-
-    if max_seconds:
-        command += ["-t", str(max_seconds)]
-
-    command += [
-        "-i", path,
-        "-vn", "-ac", "1", "-ar", str(sample_rate),
-        "-f", "f32le", "-",
-    ]
-
-    result = subprocess.run(command, capture_output=True)
-
-    if result.returncode != 0 or not result.stdout:
-        raise RuntimeError("Could not read the audio (is it a valid audio file?)")
-
-    return np.frombuffer(result.stdout, dtype="<f4").astype(np.float32)
-
 
 def stft_magnitude(y, n_fft, hop, chunk=256):
     """Betragsspektrogramm, Form (Frames, Frequenzen)."""
@@ -414,7 +393,9 @@ def extract_features(ffmpeg, path, hpss_modes=(True,), **options):
     settings = {**DEFAULTS, **options}
 
     y = decode_audio(
-        ffmpeg, path, settings["sample_rate"], settings["max_seconds"]
+        ffmpeg, path, settings["sample_rate"], np.float32,
+        "Could not read the audio (is it a valid audio file?)",
+        max_seconds=settings["max_seconds"],
     )
 
     return features_from_audio(
@@ -448,17 +429,6 @@ def analyze_features(features, **options):
     result["seconds"] = features["seconds"]
 
     return result
-
-
-def analyze_audio(y, sample_rate, **options):
-    settings = {**DEFAULTS, **options}
-
-    features = features_from_audio(
-        y, sample_rate, settings["bpm_min"], settings["bpm_max"],
-        (settings["hpss"],),
-    )
-
-    return analyze_features(features, **options)
 
 
 def analyze_file(ffmpeg, path, **options):
@@ -520,11 +490,6 @@ def parse_key_label(text):
         return None
 
     return NOTE_NAMES.index(note), mode
-
-
-def key_to_tuple(label):
-    """'F#min' (Ausgabe dieses Moduls) -> (6, 'min')."""
-    return parse_key_label(label)
 
 
 def compare_bpm(estimate, truth):

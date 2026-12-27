@@ -1,4 +1,4 @@
-"""Time input, formatting, conversion between bars and seconds, step timing."""
+"""Time and BPM formatting, conversion between bars and seconds, step timing."""
 
 import time
 from contextlib import contextmanager
@@ -69,23 +69,9 @@ def format_duration(seconds):
     return f"{minutes}:{seconds - minutes * 60:04.1f}"
 
 
-def parse_time(time_string):
-    """Convert '0:42' or '42' to seconds."""
-    parts = time_string.strip().split(":")
-
-    if len(parts) == 2:
-        minutes = float(parts[0])
-        seconds = float(parts[1])
-
-        if seconds >= 60:
-            raise ValueError("Seconds must be below 60.")
-
-        return minutes * 60 + seconds
-
-    if len(parts) == 1:
-        return float(parts[0])
-
-    raise ValueError("Use min:second format, for example 0:42")
+def format_bpm(value):
+    """140.0 -> '140', 113.3 -> '113.3'"""
+    return f"{value:g}" if abs(value - round(value)) < 0.05 else f"{value:.1f}"
 
 
 def format_time(seconds):

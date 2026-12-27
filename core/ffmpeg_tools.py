@@ -62,6 +62,34 @@ def get_media_duration(ffprobe, media_file):
         raise RuntimeError(f"Could not determine the duration of:\n\n{media_file}")
 
 
+def decode_audio(ffmpeg, media_file, sample_rate, dtype, error_message,
+                 max_seconds=None, allow_empty=False):
+    """Read the audio as a mono signal (numpy array of the given dtype).
+
+    Raises RuntimeError(error_message) if FFmpeg fails, or if there is no
+    audio and allow_empty is off.
+    """
+    import numpy as np  # optional, so main.py can start without it
+
+    command = [ffmpeg, "-v", "error"]
+
+    if max_seconds:
+        command += ["-t", str(max_seconds)]
+
+    command += [
+        "-i", media_file,
+        "-vn", "-ac", "1", "-ar", str(sample_rate),
+        "-f", "f32le", "-",
+    ]
+
+    result = subprocess.run(command, capture_output=True)
+
+    if result.returncode != 0 or not (result.stdout or allow_empty):
+        raise RuntimeError(error_message)
+
+    return np.frombuffer(result.stdout, dtype="<f4").astype(dtype)
+
+
 def extract_frame(ffmpeg, video_file, seconds, output_png, width,
                   max_height=None):
     """Save a single frame (or an image) as PNG (for the preview).

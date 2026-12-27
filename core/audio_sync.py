@@ -21,6 +21,7 @@ from .config import (
     SYNC_SAMPLE_RATE,
     SYNC_SILENCE_RMS,
 )
+from .ffmpeg_tools import decode_audio
 
 # How far the video start/end may lie outside the MKV (seconds)
 COVER_TOLERANCE = 0.05
@@ -42,24 +43,11 @@ def has_audio_stream(ffprobe, media_file):
 
 
 def read_audio(ffmpeg, media_file, np):
-    """Read the audio as a mono signal at a low sample rate."""
-    command = [
-        ffmpeg,
-        "-v", "error",
-        "-i", media_file,
-        "-vn",
-        "-ac", "1",
-        "-ar", str(SYNC_SAMPLE_RATE),
-        "-f", "f32le",
-        "-",
-    ]
-
-    result = subprocess.run(command, capture_output=True)
-
-    if result.returncode != 0:
-        raise RuntimeError(f"Could not read the audio of:\n\n{media_file}")
-
-    return np.frombuffer(result.stdout, dtype="<f4").astype(np.float64)
+    return decode_audio(
+        ffmpeg, media_file, SYNC_SAMPLE_RATE, np.float64,
+        f"Could not read the audio of:\n\n{media_file}",
+        allow_empty=True,  # reported as "too short" later
+    )
 
 
 def cross_correlate(np, reference, query, max_peaks=12):

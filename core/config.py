@@ -232,6 +232,13 @@ ANALYSIS_MINOR_BIAS = 0.05
 ANALYSIS_HPSS = True
 ANALYSIS_MAX_SECONDS = 240
 
+# Tempos outside this range are not accepted (file names, manual input)
+BPM_LIMITS = (40, 300)
+
+# Below this the key estimate counts as uncertain (distance to the second
+# best key)
+LOW_KEY_CONFIDENCE = 0.05
+
 # ------------------------------------------------------------
 # YouTube limits
 # ------------------------------------------------------------
