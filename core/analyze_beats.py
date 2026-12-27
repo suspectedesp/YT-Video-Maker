@@ -636,7 +636,8 @@ def main():
     if ffmpeg is None:
         print(
             "\nFFmpeg was not found.\n"
-            "Put ffmpeg.exe and ffprobe.exe next to this script."
+            "Put ffmpeg and ffprobe next to analyze_beats.py, "
+            "or install them so that they are in your PATH."
         )
         wait_for_enter(interactive)
         return 1
@@ -679,10 +680,3 @@ def main():
 
     wait_for_enter(interactive)
     return 0
-
-
-if __name__ == "__main__":
-    try:
-        sys.exit(main())
-    except KeyboardInterrupt:
-        print("\n\nCancelled with Ctrl+C.")

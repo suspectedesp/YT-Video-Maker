@@ -1,32 +1,32 @@
 """FFmpeg / FFprobe: locate the programs, run them and read media data."""
 
 import os
+import shutil
 import subprocess
+import sys
 
-from .config import BASE_FOLDER
+from .config import BASE_FOLDER, CORE_FOLDER
 
 
 def find_ffmpeg():
-    """Look for ffmpeg/ffprobe next to the script first, then in PATH.
+    """Look for ffmpeg/ffprobe in the project folder, core/ and PATH.
 
     Returns (ffmpeg, ffprobe), or (None, None) if nothing was found.
     """
-    local_ffmpeg = os.path.join(BASE_FOLDER, "ffmpeg.exe")
-    local_ffprobe = os.path.join(BASE_FOLDER, "ffprobe.exe")
+    suffix = ".exe" if sys.platform.startswith("win") else ""
 
-    if os.path.isfile(local_ffmpeg) and os.path.isfile(local_ffprobe):
-        return local_ffmpeg, local_ffprobe
+    for folder in (BASE_FOLDER, CORE_FOLDER):
+        ffmpeg = os.path.join(folder, "ffmpeg" + suffix)
+        ffprobe = os.path.join(folder, "ffprobe" + suffix)
 
-    try:
-        ffmpeg = subprocess.run(["where", "ffmpeg"], capture_output=True, text=True)
-        ffprobe = subprocess.run(["where", "ffprobe"], capture_output=True, text=True)
+        if os.path.isfile(ffmpeg) and os.path.isfile(ffprobe):
+            return ffmpeg, ffprobe
 
-        if ffmpeg.returncode == 0 and ffprobe.returncode == 0:
-            ffmpeg_path = ffmpeg.stdout.strip().splitlines()[0]
-            ffprobe_path = ffprobe.stdout.strip().splitlines()[0]
-            return ffmpeg_path, ffprobe_path
-    except Exception:
-        pass
+    ffmpeg = shutil.which("ffmpeg")
+    ffprobe = shutil.which("ffprobe")
+
+    if ffmpeg and ffprobe:
+        return ffmpeg, ffprobe
 
     return None, None
 

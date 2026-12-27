@@ -269,6 +269,11 @@ def main():
     print("TYPE BEAT VIDEO MAKER")
     print("=" * 60)
 
+    # Before the first message box: without a root window tkinter would open
+    # an empty one.
+    root = tk.Tk()
+    root.withdraw()
+
     # --- Locate FFmpeg ---------------------------------------
 
     ffmpeg, ffprobe = find_ffmpeg()
@@ -277,16 +282,13 @@ def main():
         messagebox.showerror(
             "FFmpeg not found",
             "FFmpeg was not found.\n\n"
-            "Put ffmpeg.exe and ffprobe.exe "
-            "in the same folder as this Python script.",
+            "Put ffmpeg and ffprobe in the same folder as main.py, "
+            "or install them so that they are in your PATH.",
         )
         return
 
     print(f"\nFFmpeg:\n{ffmpeg}")
     print(f"\nFFprobe:\n{ffprobe}")
-
-    root = tk.Tk()
-    root.withdraw()
 
     # ========================================================
     # COLLECT ALL INPUTS
@@ -359,10 +361,10 @@ def main():
     else:
         print("No video selected. Only the Short MP3 will be created.")
 
-    # --- shorts.txt (only prompts if not next to the script) ---
+    # --- shorts.txt (only prompts if it is not found) ---
 
     try:
-        shorts_file = find_shorts_file()
+        shorts_file = find_shorts_file(beat_folder)
     except FileNotFoundError:
         report_cancel("No shorts.txt selected.")
         return

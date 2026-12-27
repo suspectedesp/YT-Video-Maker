@@ -8,6 +8,7 @@ from .config import (
     AFTER_TIMESTAMPS,
     BASE_FOLDER,
     BEFORE_TIMESTAMPS,
+    CORE_FOLDER,
     YOUTUBE_MAX_DESCRIPTION,
     YOUTUBE_MAX_HASHTAGS,
 )
@@ -78,14 +79,18 @@ def get_beat_name(audio_file):
     return get_beat_info(audio_file)[0]
 
 
-def find_shorts_file():
-    """Look for shorts.txt next to the script; ask the user if it's missing."""
-    shorts_file = os.path.join(BASE_FOLDER, "shorts.txt")
+def find_shorts_file(beat_folder):
+    """Look for shorts.txt in the project folder, core/ and the beat's folder.
 
-    if os.path.isfile(shorts_file):
-        return shorts_file
+    Asks the user if it's missing.
+    """
+    for folder in (BASE_FOLDER, CORE_FOLDER, beat_folder):
+        shorts_file = os.path.join(folder, "shorts.txt")
 
-    print("\nshorts.txt not found next to the script.")
+        if os.path.isfile(shorts_file):
+            return shorts_file
+
+    print("\nshorts.txt not found next to main.py or the beat.")
     print("Select your shorts.txt manually...")
 
     shorts_file = filedialog.askopenfilename(
@@ -99,7 +104,7 @@ def find_shorts_file():
     if not shorts_file or not os.path.isfile(shorts_file):
         raise FileNotFoundError(
             "No shorts.txt selected.\n\n"
-            f"It was not found in:\n{BASE_FOLDER}"
+            f"It was not found in:\n{BASE_FOLDER}\n{beat_folder}"
         )
 
     return shorts_file

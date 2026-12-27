@@ -2,9 +2,10 @@
 
 import os
 
-# Folder containing the script files
-# (ffmpeg.exe, ffprobe.exe and shorts.txt are also looked up here)
-BASE_FOLDER = os.path.dirname(os.path.abspath(__file__))
+# FFmpeg, FFprobe and shorts.txt are looked up in the project folder (next to
+# main.py) first, then in core/, where older versions expected them.
+CORE_FOLDER = os.path.dirname(os.path.abspath(__file__))
+BASE_FOLDER = os.path.dirname(CORE_FOLDER)
 
 # ------------------------------------------------------------
 # Input files
@@ -201,6 +202,35 @@ SYNC_SILENCE_RMS = 0.001
 SYNC_MIN_CONFIDENCE = 0.30
 SYNC_AMBIGUOUS_RATIO = 0.95
 SYNC_MAX_VARIANTS = 3
+
+# ------------------------------------------------------------
+# BPM and key estimation
+# ------------------------------------------------------------
+# Used if the file name contains no BPM and key, and by analyze_beats.py.
+# "python analyze_beats.py <folder> --calibrate" suggests values that fit
+# your own beats.
+#
+# ANALYSIS_BPM_MIN/MAX:  search range for the tempo
+# ANALYSIS_PRIOR_CENTER: tempo that is preferred when several fit
+# ANALYSIS_PRIOR_WIDTH:  how far other tempos may be away from it, in
+#                        octaves (larger = weaker preference)
+# ANALYSIS_KEY_PROFILE:  "ks", "temperley" or "both"
+# ANALYSIS_BASS_WEIGHT:  bonus for keys whose root note is strong in the
+#                        bass (0 = off)
+# ANALYSIS_MINOR_BIAS:   fixed bonus for minor keys
+# ANALYSIS_HPSS:         reduce the drums before looking for the key
+# ANALYSIS_MAX_SECONDS:  only this much of the beat is analyzed
+# ------------------------------------------------------------
+
+ANALYSIS_BPM_MIN = 60.0
+ANALYSIS_BPM_MAX = 200.0
+ANALYSIS_PRIOR_CENTER = 130.0
+ANALYSIS_PRIOR_WIDTH = 0.8
+ANALYSIS_KEY_PROFILE = "ks"
+ANALYSIS_BASS_WEIGHT = 0.1
+ANALYSIS_MINOR_BIAS = 0.05
+ANALYSIS_HPSS = True
+ANALYSIS_MAX_SECONDS = 240
 
 # ------------------------------------------------------------
 # YouTube limits
