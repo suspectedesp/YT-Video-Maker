@@ -216,3 +216,11 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Local FFmpeg (next to main.py or in core/)
+ffmpeg.exe
+ffprobe.exe
+/ffmpeg
+/ffprobe
+/core/ffmpeg
+/core/ffprobe
