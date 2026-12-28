@@ -15,7 +15,7 @@ You give it a finished beat, the artwork and optionally a screen recording with 
 - Cuts the Short audio by bars instead of timestamps ("bar 9 to bar 17"), with optional lead-in, lead-out and fade.
 - Crops a vertical 1080x1920 Short from a 16:9 recording. A preview frame with an overlay shows what the crop will include.
 - Aligns the recording with the beat automatically when the beat is audible in it.
-- Estimates BPM and key from the audio if they are not in the file name.
+- Reads BPM and key from the file tags, or estimates them from the audio, if they are not in the file name.
 - Builds the YouTube description from a template.
 - Asks for everything up front, then runs without further input and opens the output folder when it is done.
 
@@ -57,7 +57,7 @@ pip install -r requirements.txt
 
 Start the program with `run.bat` (Windows) or `./run.sh` (Linux/macOS).
 
-1. Select the beat. BPM and key are read from the file name or estimated (see below).
+1. Select the beat. BPM and key are read from the file name, the file tags or estimated (see below).
 2. Confirm the artwork that was found in the beat folder, or select it yourself.
 3. Do the same for the recording for the Short. Choose "No video" or cancel the file selection to skip the Short video.
 4. Enter the start and end bar. If you selected a recording, adjust the crop with the slider.
@@ -77,7 +77,7 @@ MyBeat 140bpm Fmin.mp3
 
 Everything before the BPM and key becomes the beat name, so `Dark Trap 140 Fmin.mp3` produces a beat called "Dark Trap".
 
-If the BPM and key are missing, they are estimated from the audio and shown in a window where you can correct them. The whole file name then becomes the beat name. Please check the values: the tempo can be off by a factor of 2 (70 instead of 140), and a minor key can be mixed up with its relative major.
+If the BPM and key are missing, they are read from the file tags (FL Studio, for example, stores the BPM in its MP3s). Values that are not in the tags are estimated from the audio. A window shows where each value comes from and lets you correct it. The whole file name then becomes the beat name. Please check estimated values, especially the key: the tempo can be off by a factor of 2 (70 instead of 140), and a minor key can be mixed up with its relative major.
 
 ### Bars
 
@@ -123,7 +123,7 @@ python analyze_beats.py "D:\Beats" --calibrate
 
 If you used the setup script, start it with the Python from `.venv`: `.venv\Scripts\python analyze_beats.py` on Windows, `.venv/bin/python analyze_beats.py` on Linux/macOS.
 
-Beats without BPM and key in the file name get a name suggestion. For the others, the estimate is compared with the file name. `--calibrate` uses these beats to find the settings that fit your music best and prints the `ANALYSIS_*` lines for `core/config.py`.
+Beats without BPM and key in the file name get a name suggestion, using the file tags first. For the others, the audio estimate is compared with the file name. `--calibrate` uses these beats to find the settings that fit your music best and prints the `ANALYSIS_*` lines for `core/config.py`.
 
 ## Description template
 
@@ -173,6 +173,8 @@ core/
   file_finder.py         Finds artwork and video, confirmation window
   settings_dialog.py     Bar input and crop preview window
   auto_beat_info.py      BPM/key estimation window
+  audio_tags.py          BPM and key from the file tags
+  key_names.py           Names of notes and keys
   beat_info.py           File name parsing and description template
   media_creator.py       Thumbnail, full video, Short audio and Short video
   audio_sync.py          Audio alignment of recording and beat
