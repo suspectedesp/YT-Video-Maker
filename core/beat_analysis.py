@@ -140,6 +140,23 @@ def tempo_scores(envelope, fps, bpm_min, bpm_max, step=0.05, max_lag_seconds=30)
     return grid, scores
 
 
+def metrical_scores(envelope: np.ndarray, fps: float, bpm_min: float,
+                    bpm_max: float,
+                    step: float = 0.05) -> Tuple[np.ndarray, np.ndarray]:
+    """Tempo scores that include eighth notes, half bars and whole bars.
+
+    A real tempo also repeats at these intervals. Looking only at the beat
+    itself, steady hi-hats make 87 and 174 BPM score almost the same.
+    """
+    wide_grid, wide = tempo_scores(envelope, fps, bpm_min / 4, bpm_max * 2, step)
+    grid = np.arange(bpm_min, bpm_max + step, step)
+
+    return grid, np.mean(
+        [np.interp(grid * factor, wide_grid, wide) for factor in (1, 0.5, 0.25, 2)],
+        axis=0,
+    )
+
+
 def pick_tempo_candidates(grid: np.ndarray, scores: np.ndarray, center: float,
                           width: float, count: int = 3) -> List[Tuple[float, float]]:
     """Pick the best tempos that differ from each other.
@@ -173,7 +190,7 @@ def tempo_curve(y, sample_rate, bpm_min, bpm_max):
     if len(envelope) < 4 * fps:
         raise RuntimeError("The audio is too short to estimate the tempo.")
 
-    return tempo_scores(envelope, fps, bpm_min, bpm_max)
+    return metrical_scores(envelope, fps, bpm_min, bpm_max)
 
 
 def choose_tempo(grid: np.ndarray, scores: np.ndarray, prior_center: float,
