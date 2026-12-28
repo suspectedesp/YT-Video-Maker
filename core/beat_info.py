@@ -3,17 +3,19 @@
 import os
 import re
 from tkinter import filedialog
+from typing import List, Tuple
 
 from .config import (
     AFTER_TIMESTAMPS,
     BASE_FOLDER,
     BEFORE_TIMESTAMPS,
+    CORE_FOLDER,
     YOUTUBE_MAX_DESCRIPTION,
     YOUTUBE_MAX_HASHTAGS,
 )
 
 
-def get_beat_info(audio_file):
+def get_beat_info(audio_file: str) -> Tuple[str, int, str]:
     """Read name, BPM and key from the file name.
 
     Allowed formats:
@@ -73,19 +75,18 @@ def get_beat_info(audio_file):
     return " ".join(beat_name_parts), bpm, key
 
 
-def get_beat_name(audio_file):
-    """Beat name only (see get_beat_info)."""
-    return get_beat_info(audio_file)[0]
+def find_shorts_file(beat_folder: str) -> str:
+    """Look for shorts.txt in the project folder, core/ and the beat's folder.
 
+    Asks the user if it's missing.
+    """
+    for folder in (BASE_FOLDER, CORE_FOLDER, beat_folder):
+        shorts_file = os.path.join(folder, "shorts.txt")
 
-def find_shorts_file():
-    """Look for shorts.txt next to the script; ask the user if it's missing."""
-    shorts_file = os.path.join(BASE_FOLDER, "shorts.txt")
+        if os.path.isfile(shorts_file):
+            return shorts_file
 
-    if os.path.isfile(shorts_file):
-        return shorts_file
-
-    print("\nshorts.txt not found next to the script.")
+    print("\nshorts.txt not found next to main.py or the beat.")
     print("Select your shorts.txt manually...")
 
     shorts_file = filedialog.askopenfilename(
@@ -99,13 +100,13 @@ def find_shorts_file():
     if not shorts_file or not os.path.isfile(shorts_file):
         raise FileNotFoundError(
             "No shorts.txt selected.\n\n"
-            f"It was not found in:\n{BASE_FOLDER}"
+            f"It was not found in:\n{BASE_FOLDER}\n{beat_folder}"
         )
 
     return shorts_file
 
 
-def build_youtube_text(timestamps_text, beat_name):
+def build_youtube_text(timestamps_text: str, beat_name: str) -> str:
     """Assemble the description: before + timestamps + after."""
     parts = [
         BEFORE_TIMESTAMPS.strip("\r\n"),
@@ -121,7 +122,7 @@ def build_youtube_text(timestamps_text, beat_name):
     return text.replace("BEATNAME", beat_name)
 
 
-def check_youtube_text(text):
+def check_youtube_text(text: str) -> List[str]:
     """Check the description against YouTube's limits.
 
     Returns a list of warnings (empty = everything is fine).
@@ -156,7 +157,8 @@ def check_youtube_text(text):
     return warnings
 
 
-def create_youtube_file(shorts_file, output_folder, beat_name):
+def create_youtube_file(shorts_file: str, output_folder: str,
+                        beat_name: str) -> Tuple[str, List[str]]:
     """Create YOUTUBE.txt: BEFORE_TIMESTAMPS + shorts.txt + AFTER_TIMESTAMPS.
 
     BEATNAME is replaced with the beat name in all parts.

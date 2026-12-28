@@ -15,37 +15,51 @@ You give it a finished beat, the artwork and optionally a screen recording with 
 - Cuts the Short audio by bars instead of timestamps ("bar 9 to bar 17"), with optional lead-in, lead-out and fade.
 - Crops a vertical 1080x1920 Short from a 16:9 recording. A preview frame with an overlay shows what the crop will include.
 - Aligns the recording with the beat automatically when the beat is audible in it.
+- Reads BPM and key from the file tags, or estimates them from the audio, if they are not in the file name.
 - Builds the YouTube description from a template.
 - Asks for everything up front, then runs without further input and opens the output folder when it is done.
 
 ## Requirements
 
-- Windows. FFmpeg lookup currently relies on ffmpeg.exe and the where command.
+- Windows, Linux or macOS
 - FFmpeg and FFprobe
-- Python 3.8 or newer (Tkinter is included in the python.org installer)
-- numpy, only needed for the automatic alignment
+- Python 3.8 or newer with Tkinter (included in the python.org installer; Debian/Ubuntu: `sudo apt install python3-tk`)
+- numpy, only needed for the automatic alignment and the BPM/key estimation. The setup script installs it.
 
 ## Setup
 
-1. Install the Python dependencies:
+1. Run the setup script. It checks Python and Tkinter, installs the Python packages into a `.venv` folder and tells you if FFmpeg is missing.
 
-   ```
-   pip install -r requirements.txt
-   ```
+   - Windows: double-click `setup.bat`
+   - Linux/macOS: `./setup.sh`
 
-2. Download FFmpeg and place `ffmpeg.exe` and `ffprobe.exe` next to `main.py`. If both are already in your `PATH`, this step is not needed.
+2. If FFmpeg is missing, install it:
 
-3. Create a `shorts.txt` in the folder where the beat is. It is the template for the description (see [Description template](#description-template)). If the file is missing, the program asks you to select it.
+   - Windows: `winget install Gyan.FFmpeg`
+   - macOS: `brew install ffmpeg`
+   - Debian/Ubuntu: `sudo apt install ffmpeg`
+
+   Or place `ffmpeg` and `ffprobe` (on Windows `ffmpeg.exe` and `ffprobe.exe`) next to `main.py`. That copy is used before the one in your `PATH`.
+
+3. Create a `shorts.txt`. It is the template for the description (see [Description template](#description-template)). The program looks for it next to `main.py` first, then in `core/`, then in the folder of the beat. If it is in none of them, the program asks you to select it.
+
+   To use a different `shorts.txt` per beat, keep it only in the beat folders.
+
+### Manual setup
+
+Instead of running the setup script, you can install the packages yourself and start the program with `python main.py`:
+
+```
+pip install -r requirements.txt
+```
 
 ## Usage
 
-```
-python main.py
-```
+Start the program with `run.bat` (Windows) or `./run.sh` (Linux/macOS).
 
-1. Select the beat. The file name has to contain the beat name, BPM and key (see below).
-2. Select the artwork.
-3. Select the recording for the Short. Cancel this dialog to skip the Short video.
+1. Select the beat. BPM and key are read from the file name, the file tags or estimated (see below).
+2. Confirm the artwork that was found in the beat folder, or select it yourself.
+3. Do the same for the recording for the Short. Choose "No video" or cancel the file selection to skip the Short video.
 4. Enter the start and end bar. If you selected a recording, adjust the crop with the slider.
 5. Wait. The output folder opens when everything is finished.
 
@@ -63,11 +77,13 @@ MyBeat 140bpm Fmin.mp3
 
 Everything before the BPM and key becomes the beat name, so `Dark Trap 140 Fmin.mp3` produces a beat called "Dark Trap".
 
+If the BPM and key are missing, they are read from the file tags (FL Studio, for example, stores the BPM in its MP3s). Values that are not in the tags are estimated from the audio. A window shows where each value comes from and lets you correct it. The whole file name then becomes the beat name. Please check estimated values, especially the key: the tempo can be off by a factor of 2 (70 instead of 140), and a minor key can be mixed up with its relative major.
+
 ### Bars
 
 Bar 1 starts at 0:00 of the beat, and the time signature defaults to 4/4. The cut runs from the start of the start bar to the start of the end bar, so bar 9 to 17 is 8 bars.
 
-If your beat has silence before the first bar, set `BAR_OFFSET_SECONDS` in `config.py`.
+If your beat has silence before the first bar, set `BAR_OFFSET_SECONDS` in `core/config.py`.
 
 ## Output
 
@@ -77,12 +93,13 @@ Everything is written to a folder named after the beat, next to the beat file.
 | --- | --- |
 | `<name>_TYPE_BEAT.mp4` | 1920x1080 video with the artwork and the full beat |
 | `<name>_SHORT.mp3` | The selected bars of the beat |
-| `<name>_SHORT_VIDEO.mp4` | 1080x1920 Short from the recording, without audio |
+| `<name>_THUMBNAIL.jpg` | 1280x720 thumbnail from the artwork, under 2 MB |
+| `<name>_SHORT_VIDEO.mp4` | 1080x1920 Short from the full recording, without audio (only if the alignment did not work, or if `ALWAYS_CREATE_FULL_SHORT` is on) |
 | `<name>_SHORT_VIDEO_SYNCED.mp4` | Short cut to the selected bars, with the beat audio (only if the alignment worked) |
 | `<name>_SHORT_VIDEO_SYNCED_ALT1.mp4`, `_ALT2` | Alternative cuts, see below |
 | `YOUTUBE.txt` | The finished description |
 
-The plain Short video is always created without audio, so you can combine it with the Short MP3 in your editor. The synced version is a shortcut for the case where the program could do that for you.
+If the alignment works, the synced Short is finished and replaces the plain one, which saves a whole video encode. Otherwise you get the plain Short without audio, to combine with the Short MP3 in your editor. Set `ALWAYS_CREATE_FULL_SHORT = True` to always get both.
 
 ### Automatic alignment
 
@@ -94,6 +111,20 @@ Loop-based beats repeat, so the same audio fits at several positions. The progra
 
 Check the first synced result before uploading it.
 
+## Estimating BPM and key for many beats
+
+`analyze_beats.py` estimates BPM and key for several beats at once, shows a table and saves a CSV file next to the first beat. It needs numpy.
+
+```
+python analyze_beats.py                        choose files in a window
+python analyze_beats.py "D:\Beats"             all audio files in a folder
+python analyze_beats.py "D:\Beats" --calibrate
+```
+
+If you used the setup script, start it with the Python from `.venv`: `.venv\Scripts\python analyze_beats.py` on Windows, `.venv/bin/python analyze_beats.py` on Linux/macOS.
+
+Beats without BPM and key in the file name get a name suggestion, using the file tags first. For the others, the audio estimate is compared with the file name. `--calibrate` uses these beats to find the settings that fit your music best and prints the `ANALYSIS_*` lines for `core/config.py`.
+
 ## Description template
 
 `YOUTUBE.txt` is assembled from three parts:
@@ -104,7 +135,7 @@ BEFORE_TIMESTAMPS
 AFTER_TIMESTAMPS
 ```
 
-`BEFORE_TIMESTAMPS` and `AFTER_TIMESTAMPS` are set in `config.py`, empty parts are skipped. The word `BEATNAME` is replaced with the beat name in all three parts.
+`BEFORE_TIMESTAMPS` and `AFTER_TIMESTAMPS` are set in `core/config.py`, empty parts are skipped. The word `BEATNAME` is replaced with the beat name in all three parts.
 
 ```python
 BEFORE_TIMESTAMPS = """
@@ -115,11 +146,11 @@ Credit: prod. by YourName
 
 ## Configuration
 
-All settings live in `config.py` and are commented there. The ones you are most likely to change:
+All settings live in `core/config.py` and are commented there. The ones you are most likely to change:
 
 | Setting | Default | Description |
 | --- | --- | --- |
-| `LEAD_IN_BARS` | `0` | Bars the Short starts before the entered start bar |
+| `LEAD_IN_BARS` | `1` | Bars the Short starts before the entered start bar |
 | `LEAD_OUT_BARS` | `0` | Bars the Short continues after the entered end bar |
 | `FADE_IN_MS`, `FADE_OUT_MS` | `30` | Fade at the start and end of the Short audio, `0` disables it |
 | `SHORT_CROP_POSITION` | `0.0` | Start value of the crop slider, from -1 (left) to 1 (right) |
@@ -128,18 +159,34 @@ All settings live in `config.py` and are commented there. The ones you are most 
 | `CRF` | `18` | Video quality, lower is better and larger |
 | `AUDIO_BITRATE` | `320k` | Bitrate of the audio output |
 | `SYNC_ASSUME_RECORDING_STARTS` | `"bars"` | Which guess to prefer for loop beats |
+| `ALWAYS_CREATE_FULL_SHORT` | `False` | Create the plain Short even if the alignment worked |
 
 ## Project structure
 
 ```
-main.py             Entry point and overall flow
-config.py           All settings
-settings_dialog.py  Bar input and crop preview window
-media_creator.py    Full video, Short audio and Short video
-audio_sync.py       Audio alignment of recording and beat
-beat_info.py        File name parsing and description template
-ffmpeg_tools.py     Finding and running FFmpeg
-time_utils.py       Time and bar conversion
+main.py                  Entry point and overall flow
+analyze_beats.py         Starts the BPM/key analysis for many beats
+setup.bat, setup.sh      One-step setup
+run.bat, run.sh          Start the program
+core/
+  config.py              All settings
+  file_finder.py         Finds artwork and video, confirmation window
+  settings_dialog.py     Bar input and crop preview window
+  auto_beat_info.py      BPM/key estimation window
+  audio_tags.py          BPM and key from the file tags
+  key_names.py           Names of notes and keys
+  beat_info.py           File name parsing and description template
+  media_creator.py       Thumbnail, full video, Short audio and Short video
+  audio_sync.py          Audio alignment of recording and beat
+  synced_short.py        Aligned Short and its alternatives
+  summary.py             Final summary
+  beat_analysis.py       BPM and key estimation
+  analyze_beats.py       Analysis of many beats
+  calibration.py         Finds the best analysis settings
+  ffmpeg_tools.py        Finding and running FFmpeg
+  time_utils.py          Time and bar conversion
+  ui_utils.py            Window helpers
+tests/                   Run with: python -m unittest discover -s tests -v
 ```
 
 ## Notes

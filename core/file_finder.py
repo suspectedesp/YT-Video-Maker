@@ -11,6 +11,7 @@ import shutil
 import tempfile
 import tkinter as tk
 from tkinter import filedialog
+from typing import List, Optional, Sequence, Tuple
 
 from .config import AUTO_FIND_FILES
 from .ffmpeg_tools import (
@@ -19,6 +20,7 @@ from .ffmpeg_tools import (
     get_video_resolution,
 )
 from .time_utils import format_time
+from .ui_utils import center_window
 
 PREVIEW_WIDTH = 480
 PREVIEW_HEIGHT = 300
@@ -31,14 +33,14 @@ LIST_ROWS = 6
 # Helpers
 # ============================================================
 
-def dialog_filetypes(label, extensions):
+def dialog_filetypes(label: str, extensions: Sequence[str]) -> List[Tuple[str, str]]:
     """Filetypes for a file dialog, e.g. ("Audio files", "*.mp3 *.wav ...")."""
     patterns = " ".join(f"*{ext} *{ext.upper()}" for ext in extensions)
 
     return [(label, patterns), ("All files", "*.*")]
 
 
-def format_size(num_bytes):
+def format_size(num_bytes: int) -> str:
     size = float(num_bytes)
 
     for unit in ("B", "KB", "MB"):
@@ -50,7 +52,8 @@ def format_size(num_bytes):
     return f"{size:.1f} GB"
 
 
-def find_candidates(folder, extensions, beat_name):
+def find_candidates(folder: str, extensions: Sequence[str],
+                    beat_name: str) -> List[str]:
     """Files with one of the extensions directly inside `folder`.
 
     Order: file names that contain the beat name first, then the newest
@@ -114,7 +117,6 @@ class ConfirmDialog:
         self.listbox = None
 
         noun = "artwork" if kind == "image" else "video"
-        count = len(candidates)
 
         window = tk.Toplevel(root)
         self.window = window
@@ -126,7 +128,23 @@ class ConfirmDialog:
 
         pad = {"padx": 12, "pady": 6}
 
-        # --- Question ------------------------------------------
+        self.build_question(window, noun, folder, pad)
+
+        if len(candidates) > 1:
+            self.build_list(window, pad)
+
+        self.build_preview(window)
+        self.build_buttons(window, allow_skip)
+
+        self.show(window)
+        self.show_selected()
+
+    # --------------------------------------------------------
+    # Layout
+    # --------------------------------------------------------
+
+    def build_question(self, window, noun, folder, pad):
+        count = len(self.candidates)
 
         if count == 1:
             header = (
@@ -148,38 +166,37 @@ class ConfirmDialog:
             wraplength=PREVIEW_WIDTH,
         ).pack(anchor="w", padx=12)
 
-        # --- List (only if there are several) ------------------
+    def build_list(self, window, pad):
+        count = len(self.candidates)
 
-        if count > 1:
-            list_frame = tk.Frame(window)
-            list_frame.pack(fill="x", **pad)
+        list_frame = tk.Frame(window)
+        list_frame.pack(fill="x", **pad)
 
-            self.listbox = tk.Listbox(
-                list_frame,
-                height=min(count, LIST_ROWS),
-                width=60,
-                exportselection=False,
-                activestyle="none",
-            )
+        self.listbox = tk.Listbox(
+            list_frame,
+            height=min(count, LIST_ROWS),
+            width=60,
+            exportselection=False,
+            activestyle="none",
+        )
 
-            for path in candidates:
-                self.listbox.insert("end", os.path.basename(path))
+        for path in self.candidates:
+            self.listbox.insert("end", os.path.basename(path))
 
-            self.listbox.pack(side="left", fill="x", expand=True)
+        self.listbox.pack(side="left", fill="x", expand=True)
 
-            if count > LIST_ROWS:
-                scrollbar = tk.Scrollbar(list_frame, command=self.listbox.yview)
-                scrollbar.pack(side="right", fill="y")
-                self.listbox.config(yscrollcommand=scrollbar.set)
+        if count > LIST_ROWS:
+            scrollbar = tk.Scrollbar(list_frame, command=self.listbox.yview)
+            scrollbar.pack(side="right", fill="y")
+            self.listbox.config(yscrollcommand=scrollbar.set)
 
-            self.listbox.selection_set(0)
-            self.listbox.bind(
-                "<<ListboxSelect>>", lambda event: self.show_selected()
-            )
-            self.listbox.bind("<Double-Button-1>", lambda event: self.use())
+        self.listbox.selection_set(0)
+        self.listbox.bind(
+            "<<ListboxSelect>>", lambda event: self.show_selected()
+        )
+        self.listbox.bind("<Double-Button-1>", lambda event: self.use())
 
-        # --- Preview -------------------------------------------
-
+    def build_preview(self, window):
         self.canvas = tk.Canvas(
             window, width=PREVIEW_WIDTH, height=PREVIEW_HEIGHT,
             bg="black", highlightthickness=0,
@@ -192,14 +209,13 @@ class ConfirmDialog:
         )
         self.info_label.pack(anchor="w", padx=12, pady=(0, 6))
 
-        # --- Buttons -------------------------------------------
-
+    def build_buttons(self, window, allow_skip):
         buttons = tk.Frame(window)
         buttons.pack(fill="x", padx=12, pady=(6, 12))
 
         tk.Button(
             buttons,
-            text="Yes, use this one" if count == 1 else "Use selected",
+            text="Yes, use this one" if len(self.candidates) == 1 else "Use selected",
             width=16, command=self.use,
         ).pack(side="right")
 
@@ -212,19 +228,12 @@ class ConfirmDialog:
                 buttons, text="No video", width=12, command=self.skip
             ).pack(side="right", padx=(0, 8))
 
-        self.show(window)
-        self.show_selected()
-
     # --------------------------------------------------------
     # Window
     # --------------------------------------------------------
 
     def show(self, window):
-        window.update_idletasks()
-
-        x = max(0, (window.winfo_screenwidth() - window.winfo_reqwidth()) // 2)
-        y = max(0, (window.winfo_screenheight() - window.winfo_reqheight()) // 3)
-        window.geometry(f"+{x}+{y}")
+        center_window(window)
 
         window.lift()
         window.focus_force()
@@ -340,8 +349,9 @@ class ConfirmDialog:
         self.window.destroy()
 
 
-def confirm_candidate(root, ffmpeg, ffprobe, kind, candidates, folder,
-                      allow_skip=False):
+def confirm_candidate(root: tk.Tk, ffmpeg: str, ffprobe: str, kind: str,
+                      candidates: List[str], folder: str,
+                      allow_skip: bool = False) -> Tuple[str, Optional[str]]:
     """Show the window. Returns ("use", path), ("manual", None) or ("skip", None)."""
     dialog = ConfirmDialog(
         root, ffmpeg, ffprobe, kind, candidates, folder, allow_skip
@@ -359,8 +369,9 @@ def confirm_candidate(root, ffmpeg, ffprobe, kind, candidates, folder,
 # Entry point for main.py
 # ============================================================
 
-def select_file(root, ffmpeg, ffprobe, kind, folder, beat_name,
-                extensions, manual_title, manual_label, allow_skip=False):
+def select_file(root: tk.Tk, ffmpeg: str, ffprobe: str, kind: str, folder: str,
+                beat_name: str, extensions: Sequence[str], manual_title: str,
+                manual_label: str, allow_skip: bool = False) -> str:
     """Find a file of the given kind next to the beat, or ask for it.
 
     kind:        "image" or "video" (decides the preview)

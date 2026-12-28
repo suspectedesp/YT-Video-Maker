@@ -10,16 +10,16 @@ import os
 import subprocess
 import sys
 import tkinter as tk
+from dataclasses import dataclass
 from tkinter import filedialog, messagebox
+from typing import Any, Dict, Optional, Union
 
-from core.audio_sync import choose_cuts, find_alignment
 from core.auto_beat_info import detect_beat_info
 from core.beat_info import create_youtube_file, find_shorts_file, get_beat_info
 from core.config import (
     ALWAYS_CREATE_FULL_SHORT,
     AUDIO_EXTENSIONS,
     IMAGE_EXTENSIONS,
-    SHOW_TIMING,
     VIDEO_EXTENSIONS,
 )
 from core.ffmpeg_tools import find_ffmpeg, get_media_duration
@@ -28,22 +28,32 @@ from core.media_creator import (
     create_normal_video,
     create_short_from_mkv,
     create_short_mp3,
-    create_synced_short,
     create_thumbnail,
 )
 from core.settings_dialog import ask_settings
-from core.time_utils import StepTimer, format_time, seconds_to_bar
+from core.summary import RenderResult, show_summary
+from core.synced_short import SyncResult, try_synced_short
+from core.time_utils import StepTimer, format_time
+
+
+@dataclass
+class Inputs:
+    """Everything the user has chosen. mkv_file is "" without a recording."""
+
+    audio_file: str
+    beat_name: str
+    bpm: Union[int, float]
+    image_file: str
+    mkv_file: str
+    shorts_file: str
+    settings: Dict[str, Any]
 
 
 # ============================================================
 # HELPERS
 # ============================================================
 
-def pick_file(title, filetypes):
-    return filedialog.askopenfilename(title=title, filetypes=filetypes)
-
-
-def report_cancel(reason):
+def report_cancel(reason: str) -> None:
     """Report a cancellation in the console and in a dialog."""
     print(f"\nCancelled: {reason}")
 
@@ -53,7 +63,7 @@ def report_cancel(reason):
     )
 
 
-def open_folder(path):
+def open_folder(path: str) -> None:
     """Open the folder in the file explorer."""
     try:
         if sys.platform.startswith("win"):
@@ -66,254 +76,40 @@ def open_folder(path):
         print(f"Could not open the folder: {error}")
 
 
-def describe_offset(offset, bpm):
-    """Short description of where in the beat the recording starts."""
-    if offset >= 0:
-        return f"the recording starts at bar {seconds_to_bar(offset, bpm):.1f} of the beat"
+# ============================================================
+# COLLECT ALL INPUTS
+# ============================================================
 
-    return f"the beat starts {-offset:.1f}s into the recording"
+def collect_inputs(root: tk.Tk, ffmpeg: str, ffprobe: str) -> Optional[Inputs]:
+    """Ask for everything up front.
 
-
-def alt_path(output_file, number):
-    base, extension = os.path.splitext(output_file)
-
-    return f"{base}_ALT{number}{extension}"
-
-
-def try_synced_short(ffmpeg, ffprobe, mkv_file, audio_file, output_file,
-                     settings, bpm, timer):
-    """Try to align the short video with the beat automatically.
-
-    Returns (files, note, problem):
-      files:   list of (path, offset, video_start), most likely first
-      note:    text if the beat repeats and there are several variants
-      problem: reason if nothing was created
-
-    Failure is not an error: it just falls back to the manual workflow
-    (video without audio, aligned by hand in DaVinci).
+    Returns None if the user cancelled or an input cannot be used (the
+    reason has already been shown).
     """
-    print("\nChecking if the MKV audio can be aligned with the beat...")
-
-    start_time = settings["start_time"]
-    end_time = settings["end_time"]
-
-    try:
-        with timer.step("Auto-align: audio analysis"):
-            offsets, message = find_alignment(
-                ffmpeg, ffprobe, mkv_file, audio_file
-            )
-
-        if not offsets:
-            return [], None, message
-
-        print(message)
-
-        mkv_duration = get_media_duration(ffprobe, mkv_file)
-
-        cuts, problem = choose_cuts(offsets, start_time, end_time, mkv_duration)
-
-        if not cuts:
-            return [], None, problem
-
-        files = []
-
-        for index, (offset, video_start) in enumerate(cuts):
-            path = output_file if index == 0 else alt_path(output_file, index)
-
-            print(f"\nVariant {index + 1}: {describe_offset(offset, bpm)}")
-
-            label = (
-                "Aligned Short video"
-                if len(cuts) == 1
-                else f"Aligned Short video (variant {index + 1})"
-            )
-
-            with timer.step(label):
-                create_synced_short(
-                    ffmpeg, ffprobe, mkv_file, audio_file, path,
-                    video_start, start_time, end_time - start_time,
-                    settings["crop_position"],
-                )
-
-            files.append((path, offset, video_start))
-
-        note = None
-
-        if len(offsets) > 1:
-            lines = [
-                "Your beat repeats (loop), so the audio fits at several "
-                "places and the sound alone cannot tell which part of the "
-                "recording belongs to your bars."
-            ]
-
-            for index, (path, offset, _) in enumerate(files):
-                label = "Best guess" if index == 0 else f"Alternative {index}"
-
-                lines.append(
-                    f"{label} ({os.path.basename(path)}): "
-                    f"{describe_offset(offset, bpm)}."
-                )
-
-            if len(files) > 1:
-                lines.append(
-                    "Check the picture. If it is the wrong part of the "
-                    "recording, use one of the alternatives."
-                )
-            else:
-                lines.append(
-                    "Only this position fits the selected bars."
-                )
-
-            note = "\n".join(lines)
-
-        return files, note, None
-
-    except Exception as error:
-        return [], None, f"Automatic alignment failed: {error}"
-
-
-def show_summary(output_folder, normal_output, short_mp3_output,
-                 short_video_output, has_short_video, youtube_file,
-                 thumbnail_output, settings, synced_files, sync_note,
-                 sync_problem, timer, youtube_warnings):
-    bars_text = (
-        f"bar {settings['start_bar']:g} -> bar {settings['end_bar']:g}"
-    )
-
-    print("\n" + "=" * 60)
-    print("DONE")
-    print("=" * 60)
-
-    print(f"\nFolder:\n{output_folder}")
-    print(f"\nNormal video:\n{normal_output}")
-    print(f"\nShort MP3 ({bars_text}):\n{short_mp3_output}")
-
-    if has_short_video:
-        print(f"\nShort video:\n{short_video_output}")
-
-    for path, _, _ in synced_files:
-        print(f"\nSynced Short video (with audio):\n{path}")
-
-    if sync_note:
-        print(f"\n{sync_note}")
-
-    if sync_problem:
-        print(f"\nAuto-align: not possible - {sync_problem}")
-
-    print(f"\nYouTube text:\n{youtube_file}")
-
-    warning_text = ""
-
-    if youtube_warnings:
-        warning_text = (
-            "ATTENTION - YouTube limits (YOUTUBE.txt):\n"
-            + "\n".join(f"- {warning}" for warning in youtube_warnings)
-            + "\n\n"
-        )
-
-        print(f"\n{warning_text.rstrip()}")
-
-    print(f"\nThumbnail:\n{thumbnail_output}")
-
-    if SHOW_TIMING:
-        print(f"\nTime per step:\n{timer.summary()}")
-
-    text = (
-        "Everything has been created.\n\n"
-        + warning_text
-        + f"Folder:\n{output_folder}\n\n"
-        f"Normal video:\n{os.path.basename(normal_output)}\n\n"
-        f"Thumbnail:\n{os.path.basename(thumbnail_output)}\n\n"
-        f"Short MP3 ({bars_text}):\n{os.path.basename(short_mp3_output)}"
-    )
-
-    if has_short_video:
-        text += (
-            "\n\nShort video:\n"
-            f"{os.path.basename(short_video_output)}\n\n"
-            "The Short video contains NO audio.\n\n"
-            "Add the Short MP3 separately in DaVinci Resolve."
-        )
-
-    if synced_files:
-        text += (
-            "\n\nAutomatically aligned:\n"
-            f"{os.path.basename(synced_files[0][0])}\n\n"
-            "This one is already cut to the selected bars and has the "
-            "beat audio. Please check it once before you upload it."
-        )
-
-        if sync_note:
-            text += f"\n\n{sync_note}"
-
-    elif sync_problem:
-        text += (
-            "\n\nAuto-align was not possible:\n"
-            f"{sync_problem}\n\n"
-            "Align the Short video and the Short MP3 yourself in DaVinci "
-            "Resolve."
-        )
-
-    if SHOW_TIMING:
-        text += f"\n\nTime per step:\n{timer.summary()}"
-
-    messagebox.showinfo("Finished", text)
-
-
-# ============================================================
-# MAIN
-# ============================================================
-
-def main():
-    print("=" * 60)
-    print("TYPE BEAT VIDEO MAKER")
-    print("=" * 60)
-
-    # --- Locate FFmpeg ---------------------------------------
-
-    ffmpeg, ffprobe = find_ffmpeg()
-
-    if ffmpeg is None:
-        messagebox.showerror(
-            "FFmpeg not found",
-            "FFmpeg was not found.\n\n"
-            "Put ffmpeg.exe and ffprobe.exe "
-            "in the same folder as this Python script.",
-        )
-        return
-
-    print(f"\nFFmpeg:\n{ffmpeg}")
-    print(f"\nFFprobe:\n{ffprobe}")
-
-    root = tk.Tk()
-    root.withdraw()
-
-    # ========================================================
-    # COLLECT ALL INPUTS
-    # ========================================================
-
     # --- Beat ------------------------------------------------
 
     print("\nSelect your beat...")
-    audio_file = pick_file(
-        "Select your type beat",
-        dialog_filetypes("Audio files", AUDIO_EXTENSIONS),
+    audio_file = filedialog.askopenfilename(
+        title="Select your type beat",
+        filetypes=dialog_filetypes("Audio files", AUDIO_EXTENSIONS),
     )
     if not audio_file:
         report_cancel("No beat selected.")
-        return
+        return None
 
     try:
         beat_name, bpm, key = get_beat_info(audio_file)
     except ValueError as error:
-        # No BPM and key in the file name: estimate them from the audio
-        # and let the user confirm (core/auto_beat_info.py)
-        info, reason = detect_beat_info(root, ffmpeg, audio_file, error)
+        # No BPM and key in the file name: read them from the file tags or
+        # estimate them from the audio, and let the user confirm (core/auto_beat_info.py)
+        info, reason = detect_beat_info(
+            root, ffmpeg, audio_file, error, ffprobe
+        )
 
         if info is None:
             if reason:
                 report_cancel(reason)
-            return
+            return None
 
         beat_name, bpm, key = info
 
@@ -325,11 +121,11 @@ def main():
         audio_duration = get_media_duration(ffprobe, audio_file)
     except Exception as error:
         messagebox.showerror("Audio Error", str(error))
-        return
+        return None
 
     print(f"Beat length: {format_time(audio_duration)}")
 
-    # The beat's folder is searched for artwork and video
+    # The beat's folder is searched for artwork, video and shorts.txt
     beat_folder = os.path.dirname(audio_file)
 
     # --- Artwork ---------------------------------------------
@@ -340,7 +136,7 @@ def main():
     )
     if not image_file:
         report_cancel("No artwork selected.")
-        return
+        return None
 
     print(f"Artwork: {image_file}")
 
@@ -359,13 +155,13 @@ def main():
     else:
         print("No video selected. Only the Short MP3 will be created.")
 
-    # --- shorts.txt (only prompts if not next to the script) ---
+    # --- shorts.txt (only prompts if it is not found) --------
 
     try:
-        shorts_file = find_shorts_file()
+        shorts_file = find_shorts_file(beat_folder)
     except FileNotFoundError:
         report_cancel("No shorts.txt selected.")
-        return
+        return None
 
     # --- Bars + crop position --------------------------------
 
@@ -377,7 +173,7 @@ def main():
 
     if settings is None:
         report_cancel("The settings window was closed.")
-        return
+        return None
 
     start_time = settings["start_time"]
     end_time = settings["end_time"]
@@ -392,9 +188,24 @@ def main():
     if mkv_file:
         print(f"Crop position: {settings['crop_position']}")
 
-    # ========================================================
-    # FROM HERE ON EVERYTHING RUNS AUTOMATICALLY
-    # ========================================================
+    return Inputs(
+        audio_file, beat_name, bpm, image_file, mkv_file, shorts_file, settings
+    )
+
+
+# ============================================================
+# RENDER (no further interaction)
+# ============================================================
+
+def render(ffmpeg: str, ffprobe: str, inputs: Inputs) -> Optional[RenderResult]:
+    """Create all files.
+
+    Returns None if a step failed (the error has already been shown).
+    """
+    audio_file = inputs.audio_file
+    beat_name = inputs.beat_name
+    mkv_file = inputs.mkv_file
+    settings = inputs.settings
 
     # --- Output folder & file names --------------------------
 
@@ -417,55 +228,56 @@ def main():
     try:
         with timer.step("YOUTUBE.txt"):
             youtube_file, youtube_warnings = create_youtube_file(
-                shorts_file, output_folder, beat_name
+                inputs.shorts_file, output_folder, beat_name
             )
     except Exception as error:
         messagebox.showerror("YOUTUBE.txt Error", str(error))
-        return
+        return None
 
     # --- Thumbnail -------------------------------------------
 
     try:
         with timer.step("Thumbnail"):
-            create_thumbnail(ffmpeg, image_file, thumbnail_output)
+            create_thumbnail(ffmpeg, inputs.image_file, thumbnail_output)
     except Exception as error:
         messagebox.showerror("Thumbnail Error", str(error))
-        return
+        return None
 
     # --- Normal video ----------------------------------------
 
     try:
         with timer.step("Normal video"):
-            create_normal_video(ffmpeg, image_file, audio_file, normal_output)
+            create_normal_video(
+                ffmpeg, inputs.image_file, audio_file, normal_output
+            )
     except Exception as error:
         messagebox.showerror("Normal Video Error", str(error))
-        return
+        return None
 
     # --- Short MP3 -------------------------------------------
 
     try:
         with timer.step("Short MP3"):
             create_short_mp3(
-                ffmpeg, audio_file, short_mp3_output, start_time, end_time
+                ffmpeg, audio_file, short_mp3_output,
+                settings["start_time"], settings["end_time"],
             )
     except Exception as error:
         messagebox.showerror("Short MP3 Error", str(error))
-        return
+        return None
 
     # --- Auto-align first (only if the beat is audible in the MKV) ---
 
-    synced_files = []
-    sync_note = None
-    sync_problem = None
+    sync = SyncResult()
 
     if mkv_file:
-        synced_files, sync_note, sync_problem = try_synced_short(
+        sync = try_synced_short(
             ffmpeg, ffprobe, mkv_file, audio_file, synced_output, settings,
-            bpm, timer,
+            inputs.bpm, timer,
         )
 
-        if sync_problem:
-            print(f"\nAuto-align skipped: {sync_problem}")
+        if sync.problem:
+            print(f"\nAuto-align skipped: {sync.problem}")
 
     # --- Full-length Short without audio ---------------------
     # Only needed if the alignment didn't work (manual alignment in
@@ -474,7 +286,7 @@ def main():
     has_short_video = False
 
     if mkv_file:
-        if synced_files and not ALWAYS_CREATE_FULL_SHORT:
+        if sync.files and not ALWAYS_CREATE_FULL_SHORT:
             print(
                 "\nFull-length Short without audio skipped: the aligned "
                 "Short replaces it (ALWAYS_CREATE_FULL_SHORT in config.py)."
@@ -490,18 +302,62 @@ def main():
                 has_short_video = True
             except Exception as error:
                 messagebox.showerror("Short Video Error", str(error))
-                return
+                return None
 
-    # --- Done ------------------------------------------------
-
-    open_folder(output_folder)
-
-    show_summary(
-        output_folder, normal_output, short_mp3_output,
-        short_video_output, has_short_video, youtube_file,
-        thumbnail_output, settings, synced_files, sync_note, sync_problem,
-        timer, youtube_warnings,
+    return RenderResult(
+        output_folder=output_folder,
+        normal_video=normal_output,
+        short_mp3=short_mp3_output,
+        short_video=short_video_output if has_short_video else None,
+        thumbnail=thumbnail_output,
+        youtube_file=youtube_file,
+        youtube_warnings=youtube_warnings,
+        settings=settings,
+        sync=sync,
+        timer=timer,
     )
+
+
+# ============================================================
+# MAIN
+# ============================================================
+
+def main() -> None:
+    print("=" * 60)
+    print("TYPE BEAT VIDEO MAKER")
+    print("=" * 60)
+
+    # Before the first message box: without a root window tkinter would open
+    # an empty one.
+    root = tk.Tk()
+    root.withdraw()
+
+    ffmpeg, ffprobe = find_ffmpeg()
+
+    if ffmpeg is None:
+        messagebox.showerror(
+            "FFmpeg not found",
+            "FFmpeg was not found.\n\n"
+            "Put ffmpeg and ffprobe in the same folder as main.py, "
+            "or install them so that they are in your PATH.",
+        )
+        return
+
+    print(f"\nFFmpeg:\n{ffmpeg}")
+    print(f"\nFFprobe:\n{ffprobe}")
+
+    inputs = collect_inputs(root, ffmpeg, ffprobe)
+
+    if inputs is None:
+        return
+
+    result = render(ffmpeg, ffprobe, inputs)
+
+    if result is None:
+        return
+
+    open_folder(result.output_folder)
+    show_summary(result)
 
 
 if __name__ == "__main__":

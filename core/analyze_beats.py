@@ -1,31 +1,31 @@
-"""Schätzt BPM und Key für mehrere Beats auf einmal.
+"""Estimate BPM and key for several beats at once.
 
-Start:
-    python analyze_beats.py                        Dateien im Fenster auswählen
-    python analyze_beats.py "D:\\Beats"             alle Audiodateien im Ordner
-    python analyze_beats.py a.mp3 b.wav            einzelne Dateien
+Start (in the project folder):
+    python analyze_beats.py                        choose files in a window
+    python analyze_beats.py "D:\\Beats"             all audio files in the folder
+    python analyze_beats.py a.mp3 b.wav            single files
     python analyze_beats.py "D:\\Beats" --calibrate
 
-Hat ein Dateiname schon BPM und Key ("Name 140 Fmin"), wird die Schätzung
-damit verglichen und am Ende steht eine Trefferquote. Dateien ohne Angaben
-bekommen einen Namensvorschlag.
+If a file name already contains BPM and key ("Name 140 Fmin"), the estimate
+is compared with it and the accuracy is shown at the end. Files without them
+get a name suggestion (from the file tags if they contain BPM or key).
 
-Mit --calibrate probiert das Programm viele Einstellungen an den Beats mit
-Angaben im Dateinamen durch und sagt dir, welche am besten passen. Die Werte
-trägst du in config.py ein (Abschnitt "BPM- und Key-Erkennung").
+--calibrate tries many settings on the beats that have BPM and key in the
+file name and tells you which ones fit best. Put those values in
+core/config.py (section "BPM and key estimation").
 """
 
 import argparse
 import csv
-import itertools
 import os
 import sys
 import time
 from collections import Counter
 from datetime import datetime
+from typing import Any, Dict, List, Optional, Tuple
 
 try:
-    import numpy  # noqa: F401  (wird von beat_analysis gebraucht)
+    import numpy  # noqa: F401  (needed by beat_analysis)
 except ImportError:
     print("This tool needs numpy.")
     print("Install it with:  pip install -r requirements.txt")
@@ -35,32 +35,30 @@ except ImportError:
 
     sys.exit(1)
 
+from .audio_tags import read_audio_tags
 from .auto_beat_info import analysis_settings
 from .beat_analysis import (
     KEY_SCORES,
     NOTE_NAMES,
     analyze_features,
-    choose_key,
-    choose_tempo,
     compare_bpm,
     compare_key,
     extract_features,
     parse_key_label,
 )
 from .beat_info import get_beat_info
+from .calibration import calibrate
+from .config import AUDIO_EXTENSIONS, BPM_LIMITS, LOW_KEY_CONFIDENCE
 from .ffmpeg_tools import find_ffmpeg
-
-AUDIO_EXTENSIONS = (".mp3", ".wav", ".m4a", ".flac")
-
-# Darunter gilt die Key-Schätzung als unsicher (Abstand zur zweitbesten Tonart)
-LOW_KEY_CONFIDENCE = 0.05
+from .file_finder import dialog_filetypes
+from .time_utils import format_bpm
 
 
 # ============================================================
-# Dateien sammeln
+# Collect files
 # ============================================================
 
-def collect_files(arguments):
+def collect_files(arguments: List[str]) -> List[str]:
     files = []
 
     for argument in arguments:
@@ -76,7 +74,7 @@ def collect_files(arguments):
     return [os.path.abspath(path) for path in files]
 
 
-def choose_files_in_window():
+def choose_files_in_window() -> List[str]:
     import tkinter as tk
     from tkinter import filedialog
 
@@ -85,10 +83,7 @@ def choose_files_in_window():
 
     files = filedialog.askopenfilenames(
         title="Select your beats",
-        filetypes=[
-            ("Audio files", "*.mp3 *.wav *.m4a *.flac"),
-            ("All files", "*.*"),
-        ],
+        filetypes=dialog_filetypes("Audio files", AUDIO_EXTENSIONS),
     )
 
     root.destroy()
@@ -97,14 +92,15 @@ def choose_files_in_window():
 
 
 # ============================================================
-# Angaben aus dem Dateinamen
+# BPM and key from the file name
 # ============================================================
 
-def read_label(path):
-    """Liest BPM und Key aus dem Dateinamen.
+def read_label(
+    path: str,
+) -> Tuple[Optional[int], Optional[Tuple[int, str]], Optional[str], str]:
+    """Read BPM and key from the file name.
 
-    Gibt (bpm, key_tuple, key_text, beat_name) zurück. Fehlt etwas,
-    steht an der Stelle None.
+    Returns (bpm, key_tuple, key_text, beat_name). Missing values are None.
     """
     stem = os.path.splitext(os.path.basename(path))[0]
 
@@ -113,7 +109,9 @@ def read_label(path):
     except ValueError:
         return None, None, None, stem
 
-    if not 40 <= bpm <= 300:
+    low, high = BPM_LIMITS
+
+    if not low <= bpm <= high:
         return None, None, None, stem
 
     return bpm, parse_key_label(key_text), key_text, name
@@ -126,13 +124,8 @@ def key_text(tuple_):
 
 
 # ============================================================
-# Einstellungen
+# Settings
 # ============================================================
-
-def settings_from_config():
-    """Settings from core/config.py (missing ones fall back to the defaults)."""
-    return analysis_settings()
-
 
 def parse_arguments():
     parser = argparse.ArgumentParser(
@@ -180,11 +173,11 @@ def apply_overrides(settings, args):
 
 
 # ============================================================
-# Analyse
+# Analysis
 # ============================================================
 
 def extract_all(ffmpeg, paths, settings, hpss_modes):
-    """Berechnet die Merkmale aller Dateien. Fehler bremsen nicht den Rest."""
+    """Compute the features of all files. A failed file does not stop the rest."""
     items = []
     start = time.time()
 
@@ -215,13 +208,28 @@ def extract_all(ffmpeg, paths, settings, hpss_modes):
     return items
 
 
-def build_rows(items, settings):
-    """Bewertet alle Dateien mit den aktuellen Einstellungen."""
+def labeled_features(items):
+    """(features, bpm, key) of every analyzed file, for the calibration."""
+    labeled = []
+
+    for item in items:
+        if "features" in item:
+            bpm, key, _, _ = read_label(item["path"])
+            labeled.append((item["features"], bpm, key))
+
+    return labeled
+
+
+def build_rows(items: List[Dict[str, Any]],
+               settings: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Rate all files with the current settings."""
     rows = []
 
     for item in items:
         path = item["path"]
         bpm_label, key_label, key_label_text, beat_name = read_label(path)
+
+        tags = item.get("tags", {})
 
         row = {
             "file": os.path.basename(path),
@@ -230,6 +238,8 @@ def build_rows(items, settings):
             "bpm_label": bpm_label,
             "key_label": key_label,
             "key_label_text": key_label_text,
+            "tag_bpm": tags.get("bpm"),
+            "tag_key": tags.get("key"),
             "error": item.get("error"),
         }
 
@@ -266,12 +276,8 @@ def build_rows(items, settings):
 
 
 # ============================================================
-# Ausgabe
+# Output
 # ============================================================
-
-def fmt_bpm(value):
-    return f"{value:g}" if abs(value - round(value)) < 0.05 else f"{value:.1f}"
-
 
 def bpm_check_text(row):
     result = row["bpm_result"]
@@ -283,7 +289,7 @@ def bpm_check_text(row):
         return "BPM ok"
 
     if result == "close":
-        return f"BPM close ({fmt_bpm(row['bpm'])})"
+        return f"BPM close ({format_bpm(row['bpm'])})"
 
     in_alternatives = any(
         abs(alt - row["bpm_label"]) <= 0.5 for alt in row["bpm_alternatives"]
@@ -310,6 +316,14 @@ def key_check_text(row):
     }
 
     return names[result]
+
+
+def suggested_name(row):
+    """File name with BPM and key. Tag values win over the estimate."""
+    bpm = row["tag_bpm"] or row["bpm"]
+    key = row["tag_key"] or row["key"]
+
+    return f"{row['beat_name']} {round(bpm)} {key}"
 
 
 def print_table(rows):
@@ -339,14 +353,11 @@ def print_table(rows):
         if parts:
             check = " | ".join(parts)
         else:
-            suggestion = (
-                f"{row['beat_name']} {round(row['bpm'])} {row['key']}"
-            )
-            check = f"suggestion: {suggestion}"
+            check = f"suggestion: {suggested_name(row)}"
 
         print(
-            f"{number:>3}  {name:<{width}}  {fmt_bpm(row['bpm']):>6}  "
-            f"{' '.join(fmt_bpm(a) for a in row['bpm_alternatives']):<10}  "
+            f"{number:>3}  {name:<{width}}  {format_bpm(row['bpm']):>6}  "
+            f"{' '.join(format_bpm(a) for a in row['bpm_alternatives']):<10}  "
             f"{key:<6}  {' '.join(row['key_alternatives']):<13}  {check}"
         )
 
@@ -400,7 +411,7 @@ def print_summary(rows):
             )
 
 
-def write_csv(rows, path):
+def write_csv(rows: List[Dict[str, Any]], path: str) -> None:
     with open(path, "w", newline="", encoding="utf-8-sig") as file:
         writer = csv.writer(file, delimiter=";")
 
@@ -408,22 +419,30 @@ def write_csv(rows, path):
             "file", "bpm", "bpm_alternatives", "key", "key_alternatives",
             "bpm_label", "key_label", "bpm_check", "key_check",
             "bpm_confidence", "key_confidence", "suggested_name", "error",
+            "tag_bpm", "tag_key",
         ])
 
         for row in rows:
+            tag_values = [
+                format_bpm(row["tag_bpm"]) if row["tag_bpm"] else "",
+                row["tag_key"] or "",
+            ]
+
             if row["error"]:
-                writer.writerow([row["file"]] + [""] * 11 + [row["error"]])
+                writer.writerow(
+                    [row["file"]] + [""] * 11 + [row["error"]] + tag_values
+                )
                 continue
 
             suggestion = ""
 
             if not row["bpm_label"] and not row["key_label"]:
-                suggestion = f"{row['beat_name']} {round(row['bpm'])} {row['key']}"
+                suggestion = suggested_name(row)
 
             writer.writerow([
                 row["file"],
-                fmt_bpm(row["bpm"]),
-                " ".join(fmt_bpm(a) for a in row["bpm_alternatives"]),
+                format_bpm(row["bpm"]),
+                " ".join(format_bpm(a) for a in row["bpm_alternatives"]),
                 row["key"],
                 " ".join(row["key_alternatives"]),
                 row["bpm_label"] or "",
@@ -434,184 +453,8 @@ def write_csv(rows, path):
                 f"{row['key_confidence']:.3f}",
                 suggestion,
                 "",
+                *tag_values,
             ])
-
-
-# ============================================================
-# Kalibrierung
-# ============================================================
-
-def tempo_trial(items, center, width):
-    """Ergebnis für ein Tempo-Prior: (Punkte, Zähler)."""
-    counts = Counter(
-        compare_bpm(choose_tempo(f["grid"], f["scores"], center, width)["bpm"], bpm)
-        for f, bpm in items
-    )
-
-    return counts["exact"] + 0.5 * counts["close"], counts
-
-
-def key_trial(items, profile, bass_weight, minor_bias, hpss):
-    """Ergebnis für Key-Einstellungen: (gewichtete Wertung, Zähler)."""
-    counts = Counter()
-    total = 0.0
-
-    for f, truth in items:
-        chroma, bass, _ = f["key"][hpss]
-        guess = choose_key(chroma, bass, profile, bass_weight, minor_bias)["key"]
-        outcome = compare_key(parse_key_label(guess), truth)
-
-        counts[outcome] += 1
-        total += KEY_SCORES[outcome]
-
-    return total / len(items), counts
-
-
-def calibrate_tempo(items, settings):
-    current = (settings["prior_center"], settings["prior_width"])
-    now_score, now_counts = tempo_trial(items, *current)
-
-    options = []
-
-    for center, width in itertools.product(
-        (90, 100, 110, 120, 130, 140, 150, 160), (0.5, 0.7, 0.8, 0.9, 1.2)
-    ):
-        score, counts = tempo_trial(items, center, width)
-
-        # Bei gleicher Punktzahl gewinnt, was den aktuellen Werten am nächsten ist
-        distance = abs(center - current[0]) / 100 + abs(width - current[1])
-
-        options.append((-score, distance, center, width, counts))
-
-    options.sort(key=lambda option: option[:2])
-
-    print(f"\nTempo: exact hits out of {len(items)} beats")
-    print(
-        f"  now      center {current[0]:>5g}  width {current[1]:<4g} ->  "
-        f"{now_counts['exact']}   (half {now_counts['half']}, "
-        f"double {now_counts['double']}, "
-        f"other {now_counts['wrong'] + now_counts['close']})"
-    )
-
-    for _, _, center, width, counts in options[:3]:
-        print(
-            f"  better   center {center:>5g}  width {width:<4g} ->  "
-            f"{counts['exact']}   (half {counts['half']}, "
-            f"double {counts['double']}, "
-            f"other {counts['wrong'] + counts['close']})"
-        )
-
-    best = options[0]
-
-    return [
-        f"ANALYSIS_PRIOR_CENTER = {best[2]}",
-        f"ANALYSIS_PRIOR_WIDTH = {best[3]}",
-    ]
-
-
-def calibrate_key(items, settings):
-    current = (
-        settings["profile"], settings["bass_weight"],
-        settings["minor_bias"], settings["hpss"],
-    )
-    now_score, now_counts = key_trial(items, *current)
-
-    options = []
-
-    for profile, bass, minor, hpss in itertools.product(
-        ("ks", "temperley", "both"),
-        (0, 0.1, 0.25, 0.5),
-        (-0.06, -0.03, 0, 0.03, 0.06, 0.1),
-        (True, False),
-    ):
-        score, counts = key_trial(items, profile, bass, minor, hpss)
-
-        distance = (
-            (profile != current[0])
-            + abs(bass - current[1])
-            + abs(minor - current[2])
-            + (hpss != current[3])
-        )
-
-        options.append((-score, distance, profile, bass, minor, hpss, counts))
-
-    options.sort(key=lambda option: option[:2])
-
-    def describe(profile, bass, minor, hpss):
-        return f"{profile:<9} bass {bass:<4g} minor {minor:<5g} hpss {str(hpss):<5}"
-
-    print(f"\nKey: weighted score (1.00 = all exact) over {len(items)} beats")
-    print(
-        f"  now      {describe(*current)} ->  {now_score:.2f}   "
-        f"(exact {now_counts['exact']}, relative {now_counts['relative']}, "
-        f"wrong {now_counts['wrong']})"
-    )
-
-    for score, _, profile, bass, minor, hpss, counts in options[:3]:
-        print(
-            f"  better   {describe(profile, bass, minor, hpss)} ->  {-score:.2f}   "
-            f"(exact {counts['exact']}, relative {counts['relative']}, "
-            f"wrong {counts['wrong']})"
-        )
-
-    best = options[0]
-
-    return [
-        f'ANALYSIS_KEY_PROFILE = "{best[2]}"',
-        f"ANALYSIS_BASS_WEIGHT = {best[3]:g}",
-        f"ANALYSIS_MINOR_BIAS = {best[4]:g}",
-        f"ANALYSIS_HPSS = {best[5]}",
-    ]
-
-
-def calibrate(items, settings):
-    labeled = []
-
-    for item in items:
-        if "features" in item:
-            bpm, key, _, _ = read_label(item["path"])
-            labeled.append((item["features"], bpm, key))
-
-    bpm_items = [(f, bpm) for f, bpm, _ in labeled if bpm]
-    key_items = [(f, key) for f, _, key in labeled if key]
-
-    print("\n" + "=" * 60)
-    print("CALIBRATION")
-    print("=" * 60)
-    print(f"Beats with BPM in the file name: {len(bpm_items)}")
-    print(f"Beats with key in the file name: {len(key_items)}")
-
-    if not bpm_items and not key_items:
-        print(
-            "\nNone of the file names contain BPM and key, so there is nothing "
-            "to calibrate against.\nName some beats like  MyBeat 140 Fmin.mp3  "
-            "and run this again."
-        )
-        return
-
-    if len(bpm_items) < 15 or len(key_items) < 15:
-        print(
-            "\nWarning: with fewer than about 15 beats the result is only a "
-            "hint.\nA few unusual beats can pull the values in the wrong direction."
-        )
-
-    lines = []
-
-    if bpm_items:
-        lines += calibrate_tempo(bpm_items, settings)
-
-    if key_items:
-        lines += calibrate_key(key_items, settings)
-
-    print("\nTo use the best values, put these lines in config.py:\n")
-
-    for line in lines:
-        print(f"    {line}")
-
-    print(
-        "\nAt equal scores the values closest to your current settings are "
-        "preferred,\nso nothing changes unless it actually pays off."
-    )
 
 
 # ============================================================
@@ -623,7 +466,7 @@ def wait_for_enter(interactive):
         input("\nPress Enter to close.")
 
 
-def main():
+def main() -> int:
     args = parse_arguments()
     interactive = not args.paths
 
@@ -631,12 +474,13 @@ def main():
     print("YT-VIDEO-MAKER  |  BPM and key analysis")
     print("=" * 60)
 
-    ffmpeg, _ = find_ffmpeg()
+    ffmpeg, ffprobe = find_ffmpeg()
 
     if ffmpeg is None:
         print(
             "\nFFmpeg was not found.\n"
-            "Put ffmpeg.exe and ffprobe.exe next to this script."
+            "Put ffmpeg and ffprobe next to analyze_beats.py, "
+            "or install them so that they are in your PATH."
         )
         wait_for_enter(interactive)
         return 1
@@ -650,15 +494,18 @@ def main():
 
     print(f"\n{len(paths)} file(s)\n")
 
-    settings = apply_overrides(settings_from_config(), args)
+    settings = apply_overrides(analysis_settings(), args)
 
     hpss_modes = (True, False) if args.calibrate else (settings["hpss"],)
     items = extract_all(ffmpeg, paths, settings, hpss_modes)
 
     if args.calibrate:
-        calibrate(items, settings)
+        calibrate(labeled_features(items), settings)
         wait_for_enter(interactive)
         return 0
+
+    for item in items:
+        item["tags"] = read_audio_tags(ffprobe, item["path"])
 
     rows = build_rows(items, settings)
 
@@ -679,10 +526,3 @@ def main():
 
     wait_for_enter(interactive)
     return 0
-
-
-if __name__ == "__main__":
-    try:
-        sys.exit(main())
-    except KeyboardInterrupt:
-        print("\n\nCancelled with Ctrl+C.")

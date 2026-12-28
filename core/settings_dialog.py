@@ -5,6 +5,7 @@ import shutil
 import tempfile
 import tkinter as tk
 from tkinter import messagebox
+from typing import Any, Dict, Optional
 
 from .config import (
     BEATS_PER_BAR,
@@ -21,6 +22,7 @@ from .ffmpeg_tools import (
 )
 from .media_creator import get_short_crop
 from .time_utils import bar_to_seconds, format_time, seconds_to_bar
+from .ui_utils import center_window
 
 PREVIEW_WIDTH = 640
 
@@ -59,11 +61,25 @@ class SettingsDialog:
 
         pad = {"padx": 12, "pady": 6}
 
-        # --- Beat info -----------------------------------------
+        self.build_header(window, beat_name, key, pad)
+        self.build_bars_section(window, pad)
 
+        if mkv_file:
+            self.build_crop_section(window, ffmpeg, ffprobe, pad)
+
+        self.build_buttons(window)
+
+        self.update_info()
+        self.show(window)
+
+    # --------------------------------------------------------
+    # Layout
+    # --------------------------------------------------------
+
+    def build_header(self, window, beat_name, key, pad):
         header = (
-            f"{beat_name}   |   {bpm} BPM   |   {key}\n"
-            f"Length {format_time(audio_duration)}  "
+            f"{beat_name}   |   {self.bpm} BPM   |   {key}\n"
+            f"Length {format_time(self.audio_duration)}  "
             f"(about {fmt(round(self.max_bar - 1, 1))} bars of {BEATS_PER_BAR}/4)"
         )
 
@@ -71,8 +87,7 @@ class SettingsDialog:
             window, text=header, justify="left", font=("Segoe UI", 10, "bold")
         ).pack(anchor="w", **pad)
 
-        # --- Short MP3 (bars) ----------------------------------
-
+    def build_bars_section(self, window, pad):
         bars_frame = tk.LabelFrame(window, text="Short MP3 (by bars)")
         bars_frame.pack(fill="x", **pad)
 
@@ -129,13 +144,7 @@ class SettingsDialog:
         self.start_var.trace_add("write", lambda *args: self.update_info())
         self.end_var.trace_add("write", lambda *args: self.update_info())
 
-        # --- Short video crop ----------------------------------
-
-        if mkv_file:
-            self.build_crop_section(window, ffmpeg, ffprobe, pad)
-
-        # --- Buttons -------------------------------------------
-
+    def build_buttons(self, window):
         buttons = tk.Frame(window)
         buttons.pack(fill="x", padx=12, pady=(6, 12))
 
@@ -145,13 +154,6 @@ class SettingsDialog:
         tk.Button(buttons, text="Cancel", width=12, command=self.cancel).pack(
             side="right", padx=(0, 8)
         )
-
-        self.update_info()
-        self.show(window)
-
-    # --------------------------------------------------------
-    # Layout
-    # --------------------------------------------------------
 
     def build_crop_section(self, window, ffmpeg, ffprobe, pad):
         crop_frame = tk.LabelFrame(window, text="Short video crop")
@@ -227,11 +229,7 @@ class SettingsDialog:
             shutil.rmtree(temp_dir, ignore_errors=True)
 
     def show(self, window):
-        window.update_idletasks()
-
-        x = max(0, (window.winfo_screenwidth() - window.winfo_reqwidth()) // 2)
-        y = max(0, (window.winfo_screenheight() - window.winfo_reqheight()) // 3)
-        window.geometry(f"+{x}+{y}")
+        center_window(window)
 
         window.lift()
         window.focus_force()
@@ -286,7 +284,7 @@ class SettingsDialog:
     # Input validation
     # --------------------------------------------------------
 
-    def read_bars(self):
+    def read_bars(self) -> Dict[str, float]:
         """Read start/end bar, apply lead-in/out and convert to seconds.
 
         Returns a dict:
@@ -299,13 +297,13 @@ class SettingsDialog:
         """
         try:
             chorus_bar = float(self.start_var.get().strip().replace(",", "."))
-        except ValueError:
-            raise ValueError("Start bar must be a number, for example 9.")
+        except ValueError as error:
+            raise ValueError("Start bar must be a number, for example 9.") from error
 
         try:
             chorus_end_bar = float(self.end_var.get().strip().replace(",", "."))
-        except ValueError:
-            raise ValueError("End bar must be a number, for example 17.")
+        except ValueError as error:
+            raise ValueError("End bar must be a number, for example 17.") from error
 
         if chorus_bar < 1:
             raise ValueError("Bars start at 1.")
@@ -426,8 +424,9 @@ class SettingsDialog:
         self.window.destroy()
 
 
-def ask_settings(root, ffmpeg, ffprobe, beat_name, bpm, key,
-                 audio_duration, mkv_file):
+def ask_settings(root: tk.Tk, ffmpeg: str, ffprobe: str, beat_name: str,
+                 bpm: float, key: str, audio_duration: float,
+                 mkv_file: str) -> Optional[Dict[str, Any]]:
     """Show the window. Returns a dict with the inputs, or None if cancelled."""
     dialog = SettingsDialog(
         root, ffmpeg, ffprobe, beat_name, bpm, key, audio_duration, mkv_file
