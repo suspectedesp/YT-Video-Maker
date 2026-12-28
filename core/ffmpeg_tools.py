@@ -1,10 +1,11 @@
 """FFmpeg / FFprobe: locate the programs, run them and read media data."""
 
+import json
 import os
 import shutil
 import subprocess
 import sys
-from typing import TYPE_CHECKING, Any, List, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 
 from .config import BASE_FOLDER, CORE_FOLDER
 
@@ -66,6 +67,37 @@ def get_media_duration(ffprobe: str, media_file: str) -> float:
         raise RuntimeError(
             f"Could not determine the duration of:\n\n{media_file}"
         ) from error
+
+
+def read_media_tags(ffprobe: str, media_file: str) -> Dict[str, str]:
+    """Metadata tags with upper-case names, {} if they cannot be read.
+
+    Format tags win over stream tags (OGG only has stream tags).
+    """
+    command = [
+        ffprobe,
+        "-v", "error",
+        "-show_entries", "format_tags:stream_tags",
+        "-of", "json",
+        media_file,
+    ]
+
+    try:
+        # FFprobe writes UTF-8, text=True would use the Windows code page
+        result = subprocess.run(command, capture_output=True)
+        data = json.loads(result.stdout.decode("utf-8", errors="replace"))
+
+        sources = [stream.get("tags", {}) for stream in data.get("streams", [])]
+        sources.reverse()  # the first stream wins over later ones
+        sources.append(data.get("format", {}).get("tags", {}))
+
+        return {
+            name.upper(): str(value)
+            for tags in sources
+            for name, value in tags.items()
+        }
+    except (OSError, ValueError, AttributeError, TypeError):
+        return {}
 
 
 def decode_audio(ffmpeg: str, media_file: str, sample_rate: int, dtype: Any,

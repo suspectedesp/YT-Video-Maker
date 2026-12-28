@@ -8,7 +8,7 @@ Start (in the project folder):
 
 If a file name already contains BPM and key ("Name 140 Fmin"), the estimate
 is compared with it and the accuracy is shown at the end. Files without them
-get a name suggestion.
+get a name suggestion (from the file tags if they contain BPM or key).
 
 --calibrate tries many settings on the beats that have BPM and key in the
 file name and tells you which ones fit best. Put those values in
@@ -35,6 +35,7 @@ except ImportError:
 
     sys.exit(1)
 
+from .audio_tags import read_audio_tags
 from .auto_beat_info import analysis_settings
 from .beat_analysis import (
     KEY_SCORES,
@@ -228,6 +229,8 @@ def build_rows(items: List[Dict[str, Any]],
         path = item["path"]
         bpm_label, key_label, key_label_text, beat_name = read_label(path)
 
+        tags = item.get("tags", {})
+
         row = {
             "file": os.path.basename(path),
             "path": path,
@@ -235,6 +238,8 @@ def build_rows(items: List[Dict[str, Any]],
             "bpm_label": bpm_label,
             "key_label": key_label,
             "key_label_text": key_label_text,
+            "tag_bpm": tags.get("bpm"),
+            "tag_key": tags.get("key"),
             "error": item.get("error"),
         }
 
@@ -313,6 +318,14 @@ def key_check_text(row):
     return names[result]
 
 
+def suggested_name(row):
+    """File name with BPM and key. Tag values win over the estimate."""
+    bpm = row["tag_bpm"] or row["bpm"]
+    key = row["tag_key"] or row["key"]
+
+    return f"{row['beat_name']} {round(bpm)} {key}"
+
+
 def print_table(rows):
     width = min(34, max(len(row["file"]) for row in rows))
 
@@ -340,10 +353,7 @@ def print_table(rows):
         if parts:
             check = " | ".join(parts)
         else:
-            suggestion = (
-                f"{row['beat_name']} {round(row['bpm'])} {row['key']}"
-            )
-            check = f"suggestion: {suggestion}"
+            check = f"suggestion: {suggested_name(row)}"
 
         print(
             f"{number:>3}  {name:<{width}}  {format_bpm(row['bpm']):>6}  "
@@ -409,17 +419,25 @@ def write_csv(rows: List[Dict[str, Any]], path: str) -> None:
             "file", "bpm", "bpm_alternatives", "key", "key_alternatives",
             "bpm_label", "key_label", "bpm_check", "key_check",
             "bpm_confidence", "key_confidence", "suggested_name", "error",
+            "tag_bpm", "tag_key",
         ])
 
         for row in rows:
+            tag_values = [
+                format_bpm(row["tag_bpm"]) if row["tag_bpm"] else "",
+                row["tag_key"] or "",
+            ]
+
             if row["error"]:
-                writer.writerow([row["file"]] + [""] * 11 + [row["error"]])
+                writer.writerow(
+                    [row["file"]] + [""] * 11 + [row["error"]] + tag_values
+                )
                 continue
 
             suggestion = ""
 
             if not row["bpm_label"] and not row["key_label"]:
-                suggestion = f"{row['beat_name']} {round(row['bpm'])} {row['key']}"
+                suggestion = suggested_name(row)
 
             writer.writerow([
                 row["file"],
@@ -435,6 +453,7 @@ def write_csv(rows: List[Dict[str, Any]], path: str) -> None:
                 f"{row['key_confidence']:.3f}",
                 suggestion,
                 "",
+                *tag_values,
             ])
 
 
@@ -455,7 +474,7 @@ def main() -> int:
     print("YT-VIDEO-MAKER  |  BPM and key analysis")
     print("=" * 60)
 
-    ffmpeg, _ = find_ffmpeg()
+    ffmpeg, ffprobe = find_ffmpeg()
 
     if ffmpeg is None:
         print(
@@ -484,6 +503,9 @@ def main() -> int:
         calibrate(labeled_features(items), settings)
         wait_for_enter(interactive)
         return 0
+
+    for item in items:
+        item["tags"] = read_audio_tags(ffprobe, item["path"])
 
     rows = build_rows(items, settings)
 

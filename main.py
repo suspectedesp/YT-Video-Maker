@@ -100,9 +100,11 @@ def collect_inputs(root: tk.Tk, ffmpeg: str, ffprobe: str) -> Optional[Inputs]:
     try:
         beat_name, bpm, key = get_beat_info(audio_file)
     except ValueError as error:
-        # No BPM and key in the file name: estimate them from the audio
-        # and let the user confirm (core/auto_beat_info.py)
-        info, reason = detect_beat_info(root, ffmpeg, audio_file, error)
+        # No BPM and key in the file name: read them from the file tags or
+        # estimate them from the audio, and let the user confirm (core/auto_beat_info.py)
+        info, reason = detect_beat_info(
+            root, ffmpeg, audio_file, error, ffprobe
+        )
 
         if info is None:
             if reason:

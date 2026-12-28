@@ -1,9 +1,10 @@
-"""Estimate BPM and key when the file name does not contain them.
+"""Find BPM and key when the file name does not contain them.
 
 main.py calls detect_beat_info() only if get_beat_info() could not read BPM
-and key from the file name. The estimate is shown in a small window so the
-user can confirm or correct it before anything is rendered: tempo estimates
-are sometimes off by a factor of 2, and the key can be the relative
+and key from the file name. Values stored in the file's tags come first, the
+rest is estimated from the audio. The result is shown in a small window so
+the user can confirm or correct it before anything is rendered: tempo
+estimates are sometimes off by a factor of 2, and the key can be the relative
 major/minor.
 """
 
@@ -13,11 +14,16 @@ from tkinter import messagebox
 from typing import Any, Dict, Optional, Tuple, Union
 
 from . import config
+from .audio_tags import read_audio_tags
 from .config import BPM_LIMITS, LOW_KEY_CONFIDENCE
+from .key_names import NOTE_NAMES, parse_key_label
 from .time_utils import format_bpm
 from .ui_utils import center_window
 
 Number = Union[int, float]
+
+FROM_TAGS = "from the file tags"
+FROM_AUDIO = "estimated from the audio"
 
 
 # ============================================================
@@ -64,8 +70,6 @@ def normalize_bpm(value: float) -> Number:
 
 def relative_key(label: str) -> Optional[str]:
     """Fmin -> G#maj, G#maj -> Fmin. None if the label cannot be read."""
-    from .beat_analysis import NOTE_NAMES, parse_key_label
-
     parsed = parse_key_label(label)
 
     if parsed is None:
@@ -81,8 +85,6 @@ def relative_key(label: str) -> Optional[str]:
 
 def read_values(bpm_text: str, key_text: str) -> Tuple[Number, str]:
     """Check the user's input. Returns (bpm, key) or raises ValueError."""
-    from .beat_analysis import NOTE_NAMES, parse_key_label
-
     try:
         bpm = float(bpm_text.strip().replace(",", "."))
     except ValueError as error:
@@ -105,6 +107,60 @@ def read_values(bpm_text: str, key_text: str) -> Tuple[Number, str]:
     return normalize_bpm(bpm), NOTE_NAMES[tonic] + mode
 
 
+def tempo_conflict(tag_bpm: float, audio_bpm: float) -> bool:
+    """True if the tempos differ by more than 4% and not by a factor of 2."""
+    return all(
+        abs(tag_bpm - factor * audio_bpm) > 0.04 * factor * audio_bpm
+        for factor in (0.5, 1, 2)
+    )
+
+
+def merge_values(tags: Dict[str, Any],
+                 estimate: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """Combine tag values with the audio estimate, separately for BPM and key.
+
+    Tag values win, the estimates become alternatives. estimate is None if
+    the audio could not be analyzed. Returns None if a value is missing.
+    """
+    tag_bpm, tag_key = tags["bpm"], tags["key"]
+
+    if estimate is None and (tag_bpm is None or tag_key is None):
+        return None
+
+    bpm_candidates = list(estimate["bpm_candidates"]) if estimate else []
+    key_candidates = list(estimate["key_candidates"]) if estimate else []
+    conflict = None
+
+    if tag_bpm is not None:
+        if estimate and tempo_conflict(tag_bpm, estimate["bpm"]):
+            conflict = (
+                f"The file tags say {format_bpm(tag_bpm)} BPM, but the audio "
+                f"sounds like {format_bpm(estimate['bpm'])} BPM."
+            )
+
+        bpm_candidates = [tag_bpm] + [
+            bpm for bpm in bpm_candidates if abs(bpm - tag_bpm) > 0.5
+        ]
+
+    if tag_key is not None:
+        key_candidates = [tag_key] + [
+            key for key in key_candidates if key != tag_key
+        ]
+
+    return {
+        "bpm": bpm_candidates[0],
+        "bpm_candidates": bpm_candidates,
+        "bpm_source": FROM_AUDIO if tag_bpm is None else FROM_TAGS,
+        "bpm_conflict": conflict,
+        "key": key_candidates[0],
+        "key_candidates": key_candidates,
+        "key_source": FROM_AUDIO if tag_key is None else FROM_TAGS,
+        "key_uncertain": (
+            tag_key is None and estimate["key_confidence"] < LOW_KEY_CONFIDENCE
+        ),
+    }
+
+
 # ============================================================
 # CONFIRMATION WINDOW
 # ============================================================
@@ -112,7 +168,7 @@ def read_values(bpm_text: str, key_text: str) -> Tuple[Number, str]:
 PADDING = {"padx": 12, "pady": 6}
 
 
-def build_tempo_section(window, bpm_var, candidates):
+def build_tempo_section(window, bpm_var, result):
     """Returns the BPM entry field."""
 
     def scale_bpm(factor):
@@ -137,7 +193,7 @@ def build_tempo_section(window, bpm_var, candidates):
         row=0, column=3, padx=2
     )
 
-    alternatives = candidates[1:3]
+    alternatives = result["bpm_candidates"][1:3]
 
     if alternatives:
         tk.Label(bpm_frame, text="Other candidates:").grid(
@@ -158,6 +214,12 @@ def build_tempo_section(window, bpm_var, candidates):
         ),
         fg="gray40", justify="left", wraplength=470,
     ).grid(row=1, column=0, columnspan=8, sticky="w", padx=12, pady=(0, 8))
+
+    if result["bpm_conflict"]:
+        tk.Label(
+            bpm_frame, text=result["bpm_conflict"],
+            fg="red3", justify="left", wraplength=470,
+        ).grid(row=2, column=0, columnspan=8, sticky="w", padx=12, pady=(0, 8))
 
     return bpm_entry
 
@@ -197,7 +259,7 @@ def build_key_section(window, key_var, result):
         "'Relative' switches between them."
     )
 
-    if result["key_confidence"] < LOW_KEY_CONFIDENCE:
+    if result["key_uncertain"]:
         key_note = "The key estimate is uncertain. " + key_note
 
     tk.Label(
@@ -219,7 +281,7 @@ def build_buttons(window, confirm, cancel):
 
 def ask_confirmation(root: tk.Tk, file_name: str,
                      result: Dict[str, Any]) -> Optional[Tuple[Number, str]]:
-    """Show the estimate and let the user correct it.
+    """Show the values (see merge_values) and let the user correct them.
 
     Returns (bpm, key), or None if the window was cancelled.
     """
@@ -256,12 +318,13 @@ def ask_confirmation(root: tk.Tk, file_name: str,
         window,
         text=(
             f"'{file_name}' has no BPM and key in its name.\n"
-            "They were estimated from the audio. Please check them."
+            f"BPM: {result['bpm_source']}. Key: {result['key_source']}.\n"
+            "Please check them."
         ),
         justify="left",
     ).pack(anchor="w", **PADDING)
 
-    bpm_entry = build_tempo_section(window, bpm_var, result["bpm_candidates"])
+    bpm_entry = build_tempo_section(window, bpm_var, result)
     build_key_section(window, key_var, result)
     build_buttons(window, confirm, cancel)
 
@@ -291,8 +354,9 @@ def estimate_beat_info(ffmpeg: str, audio_file: str) -> Dict[str, Any]:
 
 def detect_beat_info(
     root: tk.Tk, ffmpeg: str, audio_file: str, filename_error: Exception,
+    ffprobe: str,
 ) -> Tuple[Optional[Tuple[str, Number, str]], Optional[str]]:
-    """Estimate name, BPM and key for a file whose name does not contain them.
+    """Find name, BPM and key for a file whose name does not contain them.
 
     Returns (info, cancel_reason):
       info          (beat_name, bpm, key), or None if nothing can be used
@@ -303,36 +367,58 @@ def detect_beat_info(
     beat_name = os.path.splitext(file_name)[0]
 
     print("\nThe file name has no BPM and key.")
+
+    tags = read_audio_tags(ffprobe, audio_file)
+    has_all_tags = tags["bpm"] is not None and tags["key"] is not None
+
     print("Estimating them from the audio...")
 
+    estimate = None
+
     try:
-        result = estimate_beat_info(ffmpeg, audio_file)
+        estimate = estimate_beat_info(ffmpeg, audio_file)
 
     except ImportError as error:
-        messagebox.showerror(
-            "BPM and key missing",
-            f"{filename_error}\n\n"
-            "BPM and key can also be estimated from the audio, but that is "
-            f"not possible right now ({error}).\n"
-            "Install the requirements with:  pip install -r requirements.txt",
-        )
-        return None, None
+        if not has_all_tags:
+            messagebox.showerror(
+                "BPM and key missing",
+                f"{filename_error}\n\n"
+                "BPM and key can also be estimated from the audio, but that is "
+                f"not possible right now ({error}).\n"
+                "Install the requirements with:  pip install -r requirements.txt",
+            )
+            return None, None
+
+        print(f"Not possible ({error}), using the file tags only.")
 
     except Exception as error:
-        messagebox.showerror(
-            "BPM and key missing",
-            f"{filename_error}\n\n"
-            "Estimating them from the audio did not work:\n"
-            f"{str(error).strip().splitlines()[0]}",
-        )
-        return None, None
+        reason = (str(error).strip() or repr(error)).splitlines()[0]
+
+        if not has_all_tags:
+            messagebox.showerror(
+                "BPM and key missing",
+                f"{filename_error}\n\n"
+                "Estimating them from the audio did not work:\n"
+                f"{reason}",
+            )
+            return None, None
+
+        print(f"Not possible ({reason}), using the file tags only.")
+
+    result = merge_values(tags, estimate)
 
     print(
-        f"Estimate: {format_bpm(result['bpm'])} BPM, {result['key']} "
-        f"(other tempos: "
-        f"{', '.join(format_bpm(v) for v in result['bpm_candidates'][1:])}; "
-        f"other keys: {', '.join(result['key_candidates'][1:])})"
+        f"Suggestion: {format_bpm(result['bpm'])} BPM ({result['bpm_source']}), "
+        f"{result['key']} ({result['key_source']})"
     )
+    print(
+        "Other candidates: "
+        f"{', '.join(format_bpm(v) for v in result['bpm_candidates'][1:]) or '-'}; "
+        f"{', '.join(result['key_candidates'][1:]) or '-'}"
+    )
+
+    if result["bpm_conflict"]:
+        print(result["bpm_conflict"])
 
     values = ask_confirmation(root, file_name, result)
 
@@ -341,6 +427,6 @@ def detect_beat_info(
 
     bpm, key = values
 
-    print(f"Using: {format_bpm(bpm)} BPM, {key} (estimated from the audio)")
+    print(f"Using: {format_bpm(bpm)} BPM, {key}")
 
     return (beat_name, bpm, key), None
