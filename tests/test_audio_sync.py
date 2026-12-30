@@ -1,6 +1,11 @@
 import unittest
 from unittest import mock
 
+try:
+    import numpy as np
+except ImportError:
+    np = None
+
 from core import audio_sync
 
 
@@ -27,6 +32,57 @@ class ChooseCutsTest(unittest.TestCase):
 
         self.assertEqual(cuts, [])
         self.assertIn("does not cover the selected bars", problem)
+
+
+@unittest.skipIf(np is None, "needs numpy")
+class CrossCorrelateTest(unittest.TestCase):
+
+    def setUp(self):
+        self.rate = audio_sync.SYNC_SAMPLE_RATE
+        self.beat = np.random.default_rng(1).normal(size=20 * self.rate)
+
+    def silence(self, seconds):
+        return np.zeros(int(seconds * self.rate))
+
+    def best(self, reference, query):
+        position, value = audio_sync.cross_correlate(np, reference, query)[0]
+
+        return position / self.rate, value
+
+    def test_recording_inside_the_beat(self):
+        clip = self.beat[5 * self.rate:12 * self.rate]
+        seconds, value = self.best(self.beat, clip)
+
+        self.assertEqual(seconds, 5)
+        self.assertAlmostEqual(value, 1)
+
+    def test_silence_before_the_beat(self):
+        clip = np.concatenate((self.silence(3), self.beat[:7 * self.rate]))
+        seconds, value = self.best(self.beat, clip)
+
+        self.assertEqual(seconds, -3)
+        self.assertAlmostEqual(value, 1)
+
+    def test_recording_runs_past_the_end(self):
+        clip = np.concatenate((self.beat[14 * self.rate:], self.silence(4)))
+        seconds, value = self.best(self.beat, clip)
+
+        self.assertEqual(seconds, 14)
+        self.assertAlmostEqual(value, 1)
+
+    def test_true_position_of_a_repeating_beat_is_found(self):
+        beat = np.tile(self.beat[:4 * self.rate], 8)
+        clip = beat[12 * self.rate:22 * self.rate]
+        peaks = audio_sync.cross_correlate(np, beat, clip)
+
+        self.assertIn(12 * self.rate, [position for position, _ in peaks])
+
+    def test_other_audio_does_not_match(self):
+        other = np.random.default_rng(2).normal(size=10 * self.rate)
+
+        self.assertLess(
+            self.best(self.beat, other)[1], audio_sync.SYNC_MIN_CONFIDENCE
+        )
 
 
 if __name__ == "__main__":
