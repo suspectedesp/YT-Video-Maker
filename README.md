@@ -63,10 +63,10 @@ pip install -r requirements.txt
 Start the program with `run.bat` (Windows) or `./run.sh` (Linux/macOS).
 
 1. Choose the beat (`Ctrl+O`, on macOS `Cmd+O`). BPM and key are read from the file name, the file tags or estimated (see below). You can correct them in the window.
-2. Check the artwork. The best match from the beat folder is already selected, the menu below the preview offers the others and "Choose file…".
-3. Do the same for the recording for the Short. Choose "No video" to skip the Short video. Drag the frame in the preview, or use the slider, to adjust the crop.
+2. First tab: check the recording for the Short. The best match from the beat folder is already selected, the menu offers the others, "No video" (skips the Short video) and "Choose file…". Drag the frame in the large preview, or use the slider, to choose what the Short shows. Then press "Next".
+3. Second tab: check BPM, key and the artwork.
 4. Select the bars of the Short: drag the edges or the middle of the selection in the waveform (hold `Shift` for quarter bars), or type the start and end bar.
-5. Press "Create" (or `Enter`). If the button is inactive, the text next to it tells you what is missing.
+5. Press "Create". `Enter` presses "Next" and "Create" as well. If the button is inactive, the text next to it tells you what is missing.
 
 The window shows the progress of every step. "Cancel" stops the rendering and brings you back to your inputs, files that were already finished stay in the output folder. At the end you can open the files, copy the description or start with the next beat.
 

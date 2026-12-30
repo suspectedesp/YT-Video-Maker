@@ -9,7 +9,7 @@ from . import theme
 from .config import SHORT_CROP_POSITION, SHORT_HEIGHT, SHORT_WIDTH
 from .media_creator import get_short_crop
 
-# 16:9. The whole main page has to fit into the window without scrolling.
+# Size of a picture that does not fill its page, 16:9
 PICTURE_WIDTH = 288
 PICTURE_HEIGHT = 162
 
@@ -63,44 +63,58 @@ def position_from_x(source_size: Tuple[int, int], x: float,
 # ============================================================
 
 class PictureView(tk.Canvas):
-    """Shows a centered picture or a text."""
+    """Shows a centered picture or a text.
 
-    def __init__(self, parent):
+    With fill the owner decides about the size (the picture gets as large as
+    possible), otherwise it is PICTURE_WIDTH x PICTURE_HEIGHT.
+    """
+
+    def __init__(self, parent, fill: bool = False):
         super().__init__(
             parent, bg=theme.FIELD, highlightthickness=0, width=1, height=1,
         )
 
+        self.fill = fill
         self.photo = None
         self.text = ""
         self.text_color = theme.MUTED
 
         self.bind("<Configure>", lambda event: self.redraw())
-        self.update_height()
+        self.update_size()
 
     def scaling(self) -> float:
         return ctk.ScalingTracker.get_widget_scaling(self)
 
-    def update_height(self) -> None:
+    def fixed_size(self) -> Tuple[int, int]:
+        scaling = self.scaling()
+
+        return round(PICTURE_WIDTH * scaling), round(PICTURE_HEIGHT * scaling)
+
+    def update_size(self) -> None:
         """A tk.Canvas does not follow the Windows scaling by itself."""
-        height = round(PICTURE_HEIGHT * self.scaling())
+        if self.fill:
+            return
+
+        width, height = self.fixed_size()
 
         if int(self.cget("height")) != height:
-            self.configure(height=height)
+            self.configure(width=width, height=height)
 
     def preview_size(self) -> Tuple[int, int]:
         """Largest picture that fits, in real pixels."""
-        width = round(PICTURE_WIDTH * self.scaling())
+        if self.fill and self.winfo_width() > 1:  # 1 = not visible yet
+            return self.winfo_width(), self.winfo_height()
 
-        if self.winfo_width() > 1:  # 1 = not visible yet
-            width = min(width, self.winfo_width())
-
-        return width, round(PICTURE_HEIGHT * self.scaling())
+        return self.fixed_size()
 
     def show_text(self, text: str, color: str = theme.MUTED) -> None:
         self.photo = None
         self.text = text
         self.text_color = color
         self.redraw()
+
+    def has_photo(self) -> bool:
+        return self.photo is not None
 
     def show_photo(self, photo: tk.PhotoImage) -> None:
         self.photo = photo
@@ -114,7 +128,7 @@ class PictureView(tk.Canvas):
         )
 
     def redraw(self) -> None:
-        self.update_height()
+        self.update_size()
         self.delete("all")
 
         if self.photo is not None:
@@ -148,12 +162,16 @@ class CropView(ctk.CTkFrame):
         self.position = SHORT_CROP_POSITION
         self.enabled = False
 
-        self.columnconfigure(1, weight=1)
+        # While dragging: distance between the pointer and the frame's center
+        self.grab = 0.0
 
-        self.picture = PictureView(self)
-        self.picture.grid(row=0, column=0, columnspan=3, sticky="ew")
+        self.columnconfigure(1, weight=1)
+        self.rowconfigure(0, weight=1)
+
+        self.picture = PictureView(self, fill=True)
+        self.picture.grid(row=0, column=0, columnspan=3, sticky="nsew")
         self.picture.bind("<Configure>", lambda event: self.draw_crop(), add="+")
-        self.picture.bind("<Button-1>", self.drag)
+        self.picture.bind("<Button-1>", self.start_drag)
         self.picture.bind("<B1-Motion>", self.drag)
 
         pady = (theme.SPACE_S, 0)
@@ -164,9 +182,9 @@ class CropView(ctk.CTkFrame):
         ).grid(row=1, column=0, padx=(0, theme.SPACE_S), pady=pady)
 
         self.slider = ctk.CTkSlider(
-            self, from_=-1, to=1, number_of_steps=200,
+            self, from_=-1, to=1, number_of_steps=2000,
             command=self.set_position,
-            scroll_step=0,  # the wheel scrolls the page, not the crop
+            scroll_step=0,  # the wheel must not change it by accident
             fg_color=theme.FIELD, progress_color=theme.FIELD,
         )
         self.slider.grid(row=1, column=1, sticky="ew", pady=pady)
@@ -190,6 +208,9 @@ class CropView(ctk.CTkFrame):
         self.picture.show_text(text, color)
         self.source_size = None
         self.set_enabled(False)
+
+    def has_photo(self) -> bool:
+        return self.picture.has_photo()
 
     def show_photo(self, photo: tk.PhotoImage) -> None:
         self.picture.show_photo(photo)
@@ -229,20 +250,43 @@ class CropView(ctk.CTkFrame):
         self.picture.configure(cursor="sb_h_double_arrow" if enabled else "")
 
     def set_position(self, position: float) -> None:
-        self.position = round(float(position), 2)
+        self.position = round(float(position), 3)
         self.slider.set(self.position)
         self.value_label.configure(text=f"{self.position:.2f}")
         self.draw_crop()
         self.on_change()
 
-    def drag(self, event) -> None:
-        photo = self.picture.photo
+    def can_drag(self) -> bool:
+        return (
+            self.enabled and self.picture.photo is not None
+            and self.source_size is not None
+        )
 
-        if not self.enabled or photo is None or self.source_size is None:
+    def start_drag(self, event) -> None:
+        """Inside the frame: grab it. Outside: move its center to the pointer."""
+        if not self.can_drag():
             return
 
+        photo = self.picture.photo
         x = event.x - self.picture.photo_origin()[0]
-        self.set_position(position_from_x(self.source_size, x, photo.width()))
+        x0, _, x1, _ = crop_box(
+            self.source_size, self.position, photo.width(), photo.height()
+        )
+
+        if x0 <= x <= x1:
+            self.grab = x - (x0 + x1) / 2
+        else:
+            self.grab = 0.0
+            self.drag(event)
+
+    def drag(self, event) -> None:
+        if not self.can_drag():
+            return
+
+        x = event.x - self.picture.photo_origin()[0] - self.grab
+        self.set_position(position_from_x(
+            self.source_size, x, self.picture.photo.width()
+        ))
 
     def draw_crop(self) -> None:
         picture = self.picture

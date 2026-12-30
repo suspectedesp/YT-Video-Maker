@@ -212,6 +212,65 @@ class AppWindowTest(unittest.TestCase):
         ))
         self.assertNotIn("old info", card.info.cget("text"))
 
+    # --- Tabs -------------------------------------------------
+
+    def test_recording_comes_first(self):
+        window = self.window
+        window.show_beat(make_beat())
+
+        self.assertEqual(window.tab, app_window.RECORDING_TAB)
+        self.assertTrue(window.next_button.grid_info())
+        self.assertFalse(window.create_button.grid_info())
+
+        with mock.patch.object(window, "start_render") as start_render:
+            window.next_or_create()  # Enter
+            self.assertEqual(window.tab, app_window.DETAILS_TAB)
+            self.assertFalse(window.next_button.grid_info())
+            self.assertTrue(window.create_button.grid_info())
+            start_render.assert_not_called()
+
+            window.next_or_create()
+            start_render.assert_called_once()
+
+        # A new beat starts with its recording again
+        window.show_beat(make_beat())
+        self.assertEqual(window.tab, app_window.RECORDING_TAB)
+
+    def test_preview_follows_the_window_size(self):
+        self.window.show_beat(make_beat())
+        card = self.window.recording_card
+        card.view.picture.photo = mock.Mock()
+
+        with mock.patch.object(card, "start_preview") as start_preview:
+            card.refresh_preview()
+            start_preview.assert_not_called()
+
+            card.view.preview_size = lambda: (1234, 567)
+            card.refresh_preview()
+            start_preview.assert_called_once_with("beats/take1.mkv")
+
+    def test_grabbing_the_crop_frame_does_not_move_it(self):
+        view = self.window.recording_card.view
+        view.picture.photo = mock.Mock(
+            **{"width.return_value": 640, "height.return_value": 360}
+        )
+        view.picture.photo_origin = lambda: (0, 0)
+
+        with mock.patch.object(view, "draw_crop"):
+            view.source_size = (1920, 1080)
+            view.set_enabled(True)
+            view.set_position(0)
+
+            # The frame reaches from 219 to 421
+            view.start_drag(mock.Mock(x=400))
+            self.assertEqual(view.position, 0)
+
+            view.drag(mock.Mock(x=400 + 109))
+            self.assertAlmostEqual(view.position, 0.5, delta=0.01)
+
+            view.start_drag(mock.Mock(x=640))  # outside: jumps there
+            self.assertEqual(view.position, 1)
+
     # --- Waveform ---------------------------------------------
 
     def drag(self, from_bar, to_bar, state=0):

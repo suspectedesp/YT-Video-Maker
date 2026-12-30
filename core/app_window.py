@@ -29,7 +29,7 @@ from .config import (
     LEAD_OUT_BARS,
     VIDEO_EXTENSIONS,
 )
-from .crop_view import CropView, PictureView
+from .crop_view import PICTURE_WIDTH, CropView, PictureView
 from .ffmpeg_tools import (
     RenderCancelled,
     RunControl,
@@ -72,6 +72,10 @@ WINDOW_STATE_FILE = os.path.join(BASE_FOLDER, "window_state.json")
 
 # Optional, the program does not come with an icon
 ICON_FILE = os.path.join(BASE_FOLDER, "assets", "icon.ico")
+
+# Tabs of the main page
+RECORDING_TAB = "1  Recording"
+DETAILS_TAB = "2  Beat, artwork and Short"
 
 # Entries of the file menus
 CHOOSE_FILE = "Choose file…"
@@ -350,25 +354,20 @@ class FileCard:
         self.files: Dict[str, str] = {}   # menu entry -> path
         self.previews = 0
 
+        self.preview_size = (0, 0)
+        self.resize_timer: Optional[str] = None
+
         self.frame = theme.card(parent)
-        self.frame.columnconfigure(0, weight=1)
 
-        grid = {"column": 0, "sticky": "ew", "padx": theme.SPACE_L}
-
-        make_label(
+        self.title_label = make_label(
             self.frame, title, theme.SIZE_CARD_TITLE, bold=True
-        ).grid(row=0, pady=(theme.SPACE_M, theme.SPACE_S), **grid)
-
+        )
         # A plain tk.Canvas has unscaled margins, the frame around it does not
         holder = ctk.CTkFrame(self.frame, fg_color="transparent")
-        holder.grid(row=1, **grid)
-
-        self.view = CropView(holder) if kind == "video" else PictureView(holder)
-        self.view.pack(fill="x")
 
         self.menu = ctk.CTkOptionMenu(
             self.frame, values=[], command=self.menu_changed,
-            dynamic_resizing=False, height=32,
+            dynamic_resizing=False, width=360, height=32,
             corner_radius=theme.FIELD_RADIUS,
             font=theme.font(), dropdown_font=theme.font(),
             fg_color=theme.FIELD, button_color=theme.FIELD,
@@ -376,14 +375,59 @@ class FileCard:
             dropdown_fg_color=theme.FIELD, dropdown_hover_color=theme.BORDER,
             dropdown_text_color=theme.TEXT,
         )
-        self.menu.grid(row=2, pady=(theme.SPACE_S, 0), **grid)
-
         self.info = make_label(
             self.frame, size=theme.SIZE_HINT, color=theme.MUTED
         )
-        self.info.grid(row=3, pady=(theme.SPACE_XS, theme.SPACE_M), **grid)
+
+        if kind == "video":
+            self.view = CropView(holder)
+            self.view.pack(fill="both", expand=True)
+            self.view.picture.bind("<Configure>", self.view_resized, add="+")
+            self.build_large_layout(holder)
+        else:
+            self.view = PictureView(holder)
+            self.view.pack()
+            self.build_compact_layout(holder)
+
+    def build_large_layout(self, holder) -> None:
+        """The picture gets all the space that is left."""
+        self.frame.columnconfigure(1, weight=1)
+        self.frame.rowconfigure(1, weight=1)
+
+        padx = theme.SPACE_L
+        pady = (theme.SPACE_M, theme.SPACE_S)
+
+        self.title_label.grid(row=0, column=0, padx=padx, pady=pady)
+        make_label(
+            self.frame, "Drag the frame to choose what the Short shows",
+            theme.SIZE_HINT, color=theme.MUTED,
+        ).grid(row=0, column=1, sticky="ew", pady=pady)
+        self.menu.grid(row=0, column=2, padx=padx, pady=pady)
+
+        holder.grid(row=1, column=0, columnspan=3, sticky="nsew", padx=padx)
+        self.info.grid(row=2, column=0, columnspan=3, sticky="ew", padx=padx,
+                       pady=(theme.SPACE_XS, theme.SPACE_M))
 
         wrap_labels(self.frame, (self.info,))
+
+    def build_compact_layout(self, holder) -> None:
+        """Picture on the left, everything else next to it."""
+        self.frame.columnconfigure(1, weight=1)
+        self.frame.rowconfigure(2, weight=1)
+
+        padx = (0, theme.SPACE_L)
+
+        holder.grid(row=0, column=0, rowspan=3, padx=theme.SPACE_L,
+                    pady=theme.SPACE_M)
+        self.title_label.grid(row=0, column=1, sticky="ew", padx=padx,
+                              pady=(theme.SPACE_M, theme.SPACE_S))
+        self.menu.grid(row=1, column=1, sticky="w", padx=padx)
+        self.info.grid(row=2, column=1, sticky="new", padx=padx,
+                       pady=(theme.SPACE_S, theme.SPACE_M))
+
+        wrap_labels(
+            self.frame, (self.info,), reserved=PICTURE_WIDTH + 3 * theme.SPACE_L
+        )
 
     # --- Choice -----------------------------------------------
 
@@ -474,7 +518,7 @@ class FileCard:
         self.previews += 1
 
         window = self.window
-        size = self.view.preview_size()
+        size = self.preview_size = self.view.preview_size()
         picture_file = os.path.join(
             window.temp_dir, f"{self.kind}_{self.previews}.png"
         )
@@ -489,6 +533,21 @@ class FileCard:
                 path, Preview(os.path.basename(path), None, "", str(error))
             ),
         )
+
+    def view_resized(self, event) -> None:
+        """Wait until the size stays the same for a moment."""
+        if self.resize_timer is not None:
+            self.window.after_cancel(self.resize_timer)
+
+        self.resize_timer = self.window.after(250, self.refresh_preview)
+
+    def refresh_preview(self) -> None:
+        """Load the preview again if the space for it has changed."""
+        self.resize_timer = None
+
+        if (self.path and self.view.has_photo()
+                and self.view.preview_size() != self.preview_size):
+            self.start_preview(self.path)
 
     def show_preview(self, path: str, preview: Preview) -> None:
         if path != self.path:
@@ -519,6 +578,9 @@ class FileCard:
                 info += f"\n{hint}"
 
         self.info.configure(text=info)
+
+        # The window may have been resized while the preview was loading
+        self.refresh_preview()
 
 
 class ShortCard:
@@ -655,7 +717,7 @@ class AppWindow(ctk.CTk):
             self.bind(f"<{modifier}-{key}>", lambda event: self.choose_beat())
 
         for key in ("<Return>", "<KP_Enter>"):
-            self.bind(key, lambda event: self.create())
+            self.bind(key, lambda event: self.next_or_create())
 
     def set_window_size(self) -> None:
         scaling = ctk.ScalingTracker.get_window_scaling(self)
@@ -758,52 +820,99 @@ class AppWindow(ctk.CTk):
     def build_main_page(self) -> ctk.CTkFrame:
         page = ctk.CTkFrame(self, fg_color="transparent")
         page.columnconfigure(0, weight=1)
-        page.rowconfigure(0, weight=1)
+        page.rowconfigure(1, weight=1)
+
+        self.build_tab_bar(page)
+
+        self.recording_card = FileCard(
+            page, self, "Recording", "video", VIDEO_EXTENSIONS, NO_VIDEO
+        )
 
         content = ctk.CTkScrollableFrame(
             page, fg_color="transparent", corner_radius=0,
             scrollbar_button_color=theme.BORDER,
             scrollbar_button_hover_color=theme.MUTED,
         )
-        content.grid(row=0, column=0, sticky="nsew")
-        content.columnconfigure((0, 1), weight=1, uniform="cards")
+        content.columnconfigure(0, weight=1)
 
         gap = theme.SPACE_M
         side = theme.SPACE_S
 
         self.beat_card = BeatCard(content, self.refresh, self.choose_beat)
         self.beat_card.frame.grid(
-            row=0, column=0, columnspan=2, sticky="ew", padx=side,
-            pady=(theme.SPACE_S, gap),
+            row=0, column=0, sticky="ew", padx=side, pady=(0, gap),
         )
 
         self.artwork_card = FileCard(
             content, self, "Artwork", "image", IMAGE_EXTENSIONS, NO_ARTWORK
         )
         self.artwork_card.frame.grid(
-            row=1, column=0, sticky="nsew", padx=(side, gap // 2),
-        )
-
-        self.recording_card = FileCard(
-            content, self, "Recording", "video", VIDEO_EXTENSIONS, NO_VIDEO
-        )
-        self.recording_card.frame.grid(
-            row=1, column=1, sticky="nsew", padx=(gap // 2, side),
+            row=1, column=0, sticky="ew", padx=side,
         )
 
         self.short_card = ShortCard(content, self.refresh)
         self.short_card.frame.grid(
-            row=2, column=0, columnspan=2, sticky="ew", padx=side, pady=gap,
+            row=2, column=0, sticky="ew", padx=side, pady=gap,
         )
 
         self.build_footer(page)
 
+        self.tab_frames = {
+            RECORDING_TAB: self.recording_card.frame,
+            DETAILS_TAB: content,
+        }
+        self.recording_card.frame.grid(
+            row=1, column=0, sticky="nsew", padx=side, pady=(0, theme.SPACE_S),
+        )
+        content.grid(row=1, column=0, sticky="nsew")
+        self.show_tab(RECORDING_TAB)
+
         return page
+
+    def build_tab_bar(self, page) -> None:
+        bar = ctk.CTkFrame(page, fg_color="transparent")
+        bar.grid(row=0, column=0, sticky="ew", padx=theme.SPACE_S,
+                 pady=theme.SPACE_S)
+        bar.columnconfigure(1, weight=1)
+
+        self.tab_bar = ctk.CTkSegmentedButton(
+            bar, values=[RECORDING_TAB, DETAILS_TAB], command=self.show_tab,
+            height=theme.BUTTON_HEIGHT, corner_radius=theme.FIELD_RADIUS,
+            font=theme.font(bold=True), text_color=theme.TEXT,
+            fg_color=theme.SURFACE, unselected_color=theme.SURFACE,
+            unselected_hover_color=theme.FIELD, selected_color=theme.BORDER,
+            selected_hover_color=theme.BORDER,
+        )
+        self.tab_bar.grid(row=0, column=0)
+
+        self.beat_label = make_label(bar, color=theme.MUTED)
+        self.beat_label.configure(anchor="e")
+        self.beat_label.grid(row=0, column=1, sticky="ew", padx=theme.SPACE_S)
+
+    def show_tab(self, name: str) -> None:
+        self.tab = name
+        self.tab_bar.set(name)
+
+        for tab, frame in self.tab_frames.items():
+            if tab == name:
+                frame.grid()
+            else:
+                frame.grid_remove()
+
+        # Only one main button at a time
+        if name == RECORDING_TAB:
+            self.create_button.grid_remove()
+            self.next_button.grid()
+            self.focus_set()
+        else:
+            self.next_button.grid_remove()
+            self.create_button.grid()
+            self.beat_card.bpm_entry.focus_set()
 
     def build_footer(self, page) -> None:
         """Outside of the scrolling area, so the buttons are always visible."""
         footer = ctk.CTkFrame(page, fg_color=theme.SURFACE, corner_radius=0)
-        footer.grid(row=1, column=0, sticky="ew")
+        footer.grid(row=2, column=0, sticky="ew")
         footer.columnconfigure(0, weight=1)
 
         self.status = make_label(footer)
@@ -813,6 +922,12 @@ class AppWindow(ctk.CTk):
         self.create_button = theme.primary_button(footer, "Create", self.create)
         self.create_button.grid(row=0, column=2, padx=theme.SPACE_L,
                                 pady=theme.SPACE_M)
+
+        self.next_button = theme.primary_button(
+            footer, "Next", lambda: self.show_tab(DETAILS_TAB)
+        )
+        self.next_button.grid(row=0, column=2, padx=theme.SPACE_L,
+                              pady=theme.SPACE_M)
 
         # Only visible while there is no shorts.txt, see refresh()
         self.shorts_button = theme.secondary_button(
@@ -892,8 +1007,10 @@ class AppWindow(ctk.CTk):
         folder = os.path.dirname(beat.audio_file)
 
         self.show_page("main")
+        self.show_tab(RECORDING_TAB)
+        self.beat_label.configure(text=beat.name)
 
-        # The picture areas need their real width before the previews start
+        # The preview area needs its real size before the preview starts
         self.update_idletasks()
 
         self.beat_card.show(beat)
@@ -916,7 +1033,6 @@ class AppWindow(ctk.CTk):
         self.beat = beat
         self.load_waveform(beat.audio_file)
         self.refresh()
-        self.beat_card.bpm_entry.focus_set()
 
     def load_waveform(self, audio_file: str) -> None:
         waveform = self.short_card.waveform
@@ -1039,8 +1155,15 @@ class AppWindow(ctk.CTk):
     # Rendering
     # --------------------------------------------------------
 
+    def next_or_create(self) -> None:
+        """Enter key: like the main button of the current tab."""
+        if self.page == "main" and self.tab == RECORDING_TAB:
+            self.show_tab(DETAILS_TAB)
+        else:
+            self.create()
+
     def create(self) -> None:
-        """Button "Create" and the Enter key."""
+        """Button "Create"."""
         if self.page == "main" and self.beat is not None and not self.problem:
             self.start_render()
 
