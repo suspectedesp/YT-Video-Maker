@@ -14,6 +14,7 @@ TEXT = "#F2F3F5"
 MUTED = "#9AA0AC"
 ACCENT = "#FF8A4C"          # main button, selection, crop frame, progress
 ACCENT_HOVER = "#FF9C66"
+ACCENT_DARK = "#3D2A20"     # behind the selected part of the waveform
 ON_ACCENT = "#1A120C"       # text on ACCENT
 
 # Status colors, always together with a text

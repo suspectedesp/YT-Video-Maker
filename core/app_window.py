@@ -50,6 +50,8 @@ from .theme import (
 )
 from .time_utils import format_bpm, format_time, seconds_to_bar
 from .ui_utils import open_path
+from .waveform import load_peaks
+from .waveform_view import WaveformView
 
 WINDOW_WIDTH = 1080
 WINDOW_HEIGHT = 780
@@ -508,17 +510,21 @@ class ShortCard:
         self.start_var = tk.StringVar(self.frame)
         self.end_var = tk.StringVar(self.frame)
 
+        # Off while both fields are filled in one after the other
+        self.report_changes = True
+        self.on_change = on_change
+
         padx = theme.SPACE_L
 
-        make_label(
-            self.frame, "Short", theme.SIZE_CARD_TITLE, bold=True
-        ).grid(row=0, column=0, sticky="ew", padx=padx,
-               pady=(theme.SPACE_M, theme.SPACE_S))
-
         fields = ctk.CTkFrame(self.frame, fg_color="transparent")
-        fields.grid(row=1, column=0, sticky="w", padx=padx)
+        fields.grid(row=0, column=0, sticky="w", padx=padx,
+                    pady=(theme.SPACE_M, theme.SPACE_S))
 
         gap = (0, theme.SPACE_S)
+
+        make_label(fields, "Short", theme.SIZE_CARD_TITLE, bold=True).pack(
+            side="left", padx=(0, theme.SPACE_XL)
+        )
 
         make_label(
             fields, "Chorus bar" if LEAD_IN_BARS else "Start bar"
@@ -530,30 +536,40 @@ class ShortCard:
         ).pack(side="left", padx=(theme.SPACE_S, theme.SPACE_S))
         make_entry(fields, self.end_var).pack(side="left")
 
+        make_label(
+            fields, "Drag in the waveform, hold Shift for quarter bars",
+            theme.SIZE_HINT, color=theme.MUTED,
+        ).pack(side="left", padx=(theme.SPACE_L, 0))
+
+        # The fields decide, the waveform only writes into them
+        self.waveform = WaveformView(self.frame, self.set_bars)
+        self.waveform.grid(row=1, column=0, sticky="ew", padx=padx)
+
         self.result = make_label(self.frame)
         self.result.grid(row=2, column=0, sticky="ew", padx=padx,
-                         pady=(theme.SPACE_S, 0))
+                         pady=(theme.SPACE_S, theme.SPACE_M))
 
-        hint = make_label(
-            self.frame,
-            "The cut runs from the start of the start bar to the start of the "
-            "end bar.  Example: bar 9 -> 17 = 8 bars.",
-            theme.SIZE_HINT, color=theme.MUTED,
-        )
-        hint.grid(row=3, column=0, sticky="ew", padx=padx,
-                  pady=(theme.SPACE_XS, theme.SPACE_M))
+        wrap_labels(self.frame, (self.result,))
 
-        wrap_labels(self.frame, (self.result, hint))
+        self.start_var.trace_add("write", self.field_changed)
+        self.end_var.trace_add("write", self.field_changed)
 
-        self.start_var.trace_add("write", on_change)
-        self.end_var.trace_add("write", on_change)
+    def field_changed(self, *args) -> None:
+        if self.report_changes:
+            self.on_change()
 
-    def show(self, end_bar: int) -> None:
-        self.start_var.set("1")
-        self.end_var.set(str(end_bar))
+    def set_bars(self, start: float, end: float) -> None:
+        self.report_changes = False
+        self.start_var.set(fmt(start))
+        self.end_var.set(fmt(end))
+        self.report_changes = True
+
+        self.on_change()
 
     def show_state(self, bars: Optional[Dict[str, float]],
                    error: Optional[str]) -> None:
+        self.waveform.set_range(bars)
+
         if bars is not None:
             self.result.configure(text=describe_bars(bars), text_color=theme.TEXT)
         elif error:
@@ -858,13 +874,29 @@ class AppWindow(ctk.CTk):
         elif beat.suggestion is not None:
             bpm = beat.suggestion["bpm"]
 
-        self.short_card.show(
-            default_end_bar(seconds_to_bar(beat.duration, bpm)) if bpm else 9
+        self.short_card.set_bars(
+            1, default_end_bar(seconds_to_bar(beat.duration, bpm)) if bpm else 9
         )
 
         self.beat = beat
+        self.load_waveform(beat.audio_file)
         self.refresh()
         self.beat_card.bpm_entry.focus_set()
+
+    def load_waveform(self, audio_file: str) -> None:
+        waveform = self.short_card.waveform
+        waveform.set_peaks([], "Loading waveform…")
+
+        def show_error(error: Exception) -> None:
+            if isinstance(error, ImportError):
+                waveform.set_peaks([], "Install numpy to see the waveform")
+            else:
+                waveform.set_peaks([], f"No waveform: {error}")
+
+        self.runner.run(
+            "waveform", lambda: load_peaks(self.ffmpeg, audio_file),
+            waveform.set_peaks, show_error,
+        )
 
     def choose_shorts_file(self) -> None:
         path = filedialog.askopenfilename(
@@ -909,6 +941,10 @@ class AppWindow(ctk.CTk):
 
         self.beat_card.show_state(
             self.beat_values[0] if self.beat_values else None, beat_error
+        )
+        self.short_card.waveform.set_beat(
+            self.beat.duration,
+            self.beat_values[0] if self.beat_values else None,
         )
         self.short_card.show_state(self.bars, bars_error)
 

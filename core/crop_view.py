@@ -9,9 +9,9 @@ from . import theme
 from .config import SHORT_CROP_POSITION, SHORT_HEIGHT, SHORT_WIDTH
 from .media_creator import get_short_crop
 
-# Fits a 16:9 picture into one of the two columns of the smallest window
-PICTURE_WIDTH = 384
-PICTURE_HEIGHT = 216
+# 16:9. The whole main page has to fit into the window without scrolling.
+PICTURE_WIDTH = 288
+PICTURE_HEIGHT = 162
 
 NARROW_HINT = (
     "This video is narrower than 9:16, so it is cropped at the top/bottom "

@@ -47,6 +47,7 @@ class AppWindowTest(unittest.TestCase):
                 app_window, "load_preview",
                 return_value=app_window.Preview("info", (1920, 1080), "", "none"),
             ),
+            mock.patch.object(app_window, "load_peaks", return_value=[0.5, 1.0]),
             mock.patch.multiple(
                 "core.bar_range", LEAD_IN_BARS=1, LEAD_OUT_BARS=0
             ),
@@ -182,6 +183,73 @@ class AppWindowTest(unittest.TestCase):
             "old info", (1920, 1080), "", "none"
         ))
         self.assertNotIn("old info", card.info.cget("text"))
+
+    # --- Waveform ---------------------------------------------
+
+    def drag(self, from_bar, to_bar, state=0):
+        """120 BPM: a bar has 2 s, the 60 s beat ends at bar 31."""
+        view = self.window.short_card.waveform
+        view.canvas.winfo_width = lambda: 900  # 30 pixels per bar
+
+        for action, bar in ((view.start_drag, from_bar),
+                            (view.continue_drag, to_bar),
+                            (view.end_drag, to_bar)):
+            action(mock.Mock(x=(bar - 1) * 30, state=state))
+
+        card = self.window.short_card
+
+        return card.start_var.get(), card.end_var.get()
+
+    def test_dragging_writes_into_the_fields(self):
+        self.window.show_beat(make_beat())
+        self.window.short_card.set_bars(9, 17)
+
+        self.assertEqual(self.drag(17, 20.3), ("9", "20"))
+        self.assertEqual(self.drag(9, 5.2), ("5", "20"))
+        self.assertEqual(self.drag(10, 14), ("9", "24"))
+        self.assertEqual(self.drag(9, 8.3, state=1), ("8.25", "24"))
+        self.assertEqual(self.drag(2, 5), ("8.25", "24"))  # outside
+
+        self.assertEqual(self.window.collect().settings["chorus_bar"], 8.25)
+        self.assert_ready()
+
+    def test_moving_past_the_old_range_is_never_invalid(self):
+        self.window.show_beat(make_beat())
+        self.window.short_card.set_bars(2, 4)
+        reasons = []
+
+        with mock.patch.object(
+            self.window, "set_status", lambda text, color: reasons.append(text)
+        ):
+            self.assertEqual(self.drag(3, 20), ("19", "21"))
+
+        self.assertEqual(set(reasons), {"Ready."})
+
+    def test_invalid_fields_hide_the_selection(self):
+        self.window.show_beat(make_beat())
+        view = self.window.short_card.waveform
+
+        for variable, text in (
+            (self.window.short_card.end_var, "999"),
+            (self.window.beat_card.bpm_var, "abc"),
+        ):
+            old_text = variable.get()
+            variable.set(text)
+            self.assertIsNone(view.bars)
+            self.assertIsNone(view.edge_at(10))
+
+            variable.set(old_text)
+            self.assertIsNotNone(view.bars)
+
+    def test_without_numpy(self):
+        view = self.window.short_card.waveform
+
+        with mock.patch.object(app_window, "load_peaks", side_effect=ImportError):
+            self.window.show_beat(make_beat())
+            self.wait_for(lambda: "numpy" in view.message)
+
+        self.assert_ready()
+        self.assertIsNotNone(view.bars)
 
     # --- Rendering --------------------------------------------
 
