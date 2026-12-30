@@ -6,6 +6,7 @@ from typing import Callable, List
 import customtkinter as ctk
 
 from . import theme
+from .beat_info import read_text_file
 
 # Enough to recognize the file
 PREVIEW_CHARACTERS = 2000
@@ -13,8 +14,7 @@ PREVIEW_CHARACTERS = 2000
 
 def read_start(path: str) -> str:
     try:
-        with open(path, encoding="utf-8", errors="replace") as file:
-            return file.read(PREVIEW_CHARACTERS)
+        return read_text_file(path)[:PREVIEW_CHARACTERS]
     except OSError as error:
         return f"Could not read this file: {error}"
 

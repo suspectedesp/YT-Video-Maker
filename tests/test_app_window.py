@@ -1,5 +1,7 @@
 import contextlib
 import io
+import os
+import tempfile
 import time
 import tkinter as tk
 import unittest
@@ -9,7 +11,7 @@ from core.beat_loader import BeatData
 from core.render_job import RenderError
 
 try:
-    from core import app_window
+    from core import app_window, shorts_dialog
 except ImportError as error:
     raise unittest.SkipTest(f"needs customtkinter ({error})")
 
@@ -176,6 +178,15 @@ class AppWindowTest(unittest.TestCase):
         self.assertFalse(dialog.winfo_exists())
         self.assert_ready()
         self.assertEqual(window.collect().shorts_file, "beats/template.txt")
+
+    def test_preview_of_a_text_file_in_the_windows_encoding(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "shorts.txt")
+
+            with open(path, "wb") as file:
+                file.write("0:00 F\u00fcr".encode("cp1252"))
+
+            self.assertEqual(shorts_dialog.read_start(path), "0:00 F\u00fcr")
 
     def test_offered_text_files_can_be_declined(self):
         window = self.window

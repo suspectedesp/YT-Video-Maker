@@ -1,5 +1,6 @@
 """Read beat info from the file name and create YOUTUBE.txt."""
 
+import codecs
 import os
 import re
 from typing import List, Optional, Tuple
@@ -8,10 +9,24 @@ from .config import (
     AFTER_TIMESTAMPS,
     BASE_FOLDER,
     BEFORE_TIMESTAMPS,
+    BPM_LIMITS,
     CORE_FOLDER,
     YOUTUBE_MAX_DESCRIPTION,
     YOUTUBE_MAX_HASHTAGS,
 )
+
+
+def read_bpm(text: str) -> Optional[int]:
+    """'140' or '140bpm'. None if it is no tempo within BPM_LIMITS."""
+    match = re.fullmatch(r"(\d+)(?:bpm)?", text, re.IGNORECASE)
+
+    if not match:
+        return None
+
+    bpm = int(match.group(1))
+    low, high = BPM_LIMITS
+
+    return bpm if low <= bpm <= high else None
 
 
 def get_beat_info(audio_file: str) -> Tuple[str, int, str]:
@@ -20,11 +35,16 @@ def get_beat_info(audio_file: str) -> Tuple[str, int, str]:
     Allowed formats:
         beatname 140 Fmin
         beatname Fmin 140
-        beatname 140bpm Fmin
+        beatname 140bpm Fmin   (also "140 bpm", and after the key)
 
     Returns (name, bpm, key).
     """
     filename = os.path.splitext(os.path.basename(audio_file))[0]
+
+    # "140 bpm" -> "140bpm"
+    filename = re.sub(
+        r"(?<!\S)(\d+)\s+bpm(?!\S)", r"\1bpm", filename, flags=re.IGNORECASE
+    )
     parts = filename.split()
 
     if len(parts) < 3:
@@ -37,24 +57,12 @@ def get_beat_info(audio_file: str) -> Tuple[str, int, str]:
             "MyBeat 140bpm Fmin"
         )
 
-    bpm_with_suffix = re.fullmatch(r"(\d+)bpm", parts[-2], re.IGNORECASE)
+    bpm, key = read_bpm(parts[-2]), parts[-1]      # beatname 140 Fmin
 
-    # beatname 140bpm Fmin
-    if bpm_with_suffix:
-        bpm = int(bpm_with_suffix.group(1))
-        key = parts[-1]
+    if bpm is None:
+        bpm, key = read_bpm(parts[-1]), parts[-2]  # beatname Fmin 140
 
-    # beatname 140 Fmin
-    elif parts[-2].isdigit():
-        bpm = int(parts[-2])
-        key = parts[-1]
-
-    # beatname Fmin 140
-    elif parts[-1].isdigit():
-        bpm = int(parts[-1])
-        key = parts[-2]
-
-    else:
+    if bpm is None:
         raise ValueError(
             "Could not detect the BPM.\n\n"
             "Use one of these formats:\n"
@@ -62,9 +70,6 @@ def get_beat_info(audio_file: str) -> Tuple[str, int, str]:
             "beatname KEY BPM\n"
             "beatname 140bpm KEY"
         )
-
-    if bpm <= 0:
-        raise ValueError("The BPM in the filename must be above 0.")
 
     beat_name_parts = parts[:-2]
 
@@ -136,6 +141,22 @@ def check_youtube_text(text: str) -> List[str]:
     return warnings
 
 
+def read_text_file(path: str) -> str:
+    """Text in UTF-8, UTF-16 or the Windows encoding (older editors)."""
+    with open(path, "rb") as file:
+        data = file.read()
+
+    if data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        text = data.decode("utf-16", errors="replace")
+    else:
+        try:
+            text = data.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            text = data.decode("cp1252", errors="replace")
+
+    return text.replace("\r\n", "\n")
+
+
 def create_youtube_file(shorts_file: str, output_folder: str,
                         beat_name: str) -> Tuple[str, List[str]]:
     """Create YOUTUBE.txt: BEFORE_TIMESTAMPS + shorts.txt + AFTER_TIMESTAMPS.
@@ -144,10 +165,7 @@ def create_youtube_file(shorts_file: str, output_folder: str,
 
     Returns (path of YOUTUBE.txt, list of limit warnings).
     """
-    with open(shorts_file, "r", encoding="utf-8") as file:
-        timestamps_text = file.read()
-
-    text = build_youtube_text(timestamps_text, beat_name)
+    text = build_youtube_text(read_text_file(shorts_file), beat_name)
 
     youtube_file = os.path.join(output_folder, "YOUTUBE.txt")
 
