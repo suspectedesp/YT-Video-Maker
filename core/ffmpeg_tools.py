@@ -5,12 +5,35 @@ import os
 import shutil
 import subprocess
 import sys
-from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
+import tempfile
+import threading
+from dataclasses import dataclass, field
+from typing import IO, TYPE_CHECKING, Any, Callable, Dict, List, Optional, Tuple
 
 from .config import BASE_FOLDER, CORE_FOLDER
 
 if TYPE_CHECKING:
     import numpy
+
+
+class RenderCancelled(Exception):
+    """The user cancelled the rendering."""
+
+
+@dataclass
+class RunControl:
+    """Lets another thread follow and cancel a running FFmpeg command.
+
+    on_progress is called with 0.0 to 1.0, in the thread that runs FFmpeg.
+    """
+
+    on_progress: Callable[[float], None] = lambda fraction: None
+    cancelled: threading.Event = field(default_factory=threading.Event)
+
+    def check(self) -> None:
+        """Raise RenderCancelled if the user has cancelled."""
+        if self.cancelled.is_set():
+            raise RenderCancelled()
 
 
 def find_ffmpeg() -> Tuple[Optional[str], Optional[str]]:
@@ -36,14 +59,106 @@ def find_ffmpeg() -> Tuple[Optional[str], Optional[str]]:
     return None, None
 
 
-def run_command(command: List[str]) -> None:
-    """Run an FFmpeg command and raise an error if it fails."""
+def parse_progress(line: str, duration: Optional[float]) -> Optional[float]:
+    """Read one line of FFmpeg's -progress output.
+
+    Returns 0.0 to 1.0, or None if the line says nothing about the progress
+    or the duration is unknown.
+    """
+    name, _, value = line.strip().partition("=")
+
+    if name != "out_time_us" or not duration:
+        return None
+
+    try:
+        seconds = int(value) / 1000000
+    except ValueError:  # "N/A" before the first frame
+        return None
+
+    return max(0.0, min(seconds / duration, 1.0))
+
+
+def run_command(command: List[str], duration: Optional[float] = None,
+                control: Optional[RunControl] = None) -> None:
+    """Run an FFmpeg command and raise an error if it fails.
+
+    With control, the progress is reported and the command can be cancelled
+    (RenderCancelled). The output file must be the last argument: it is
+    deleted after a cancellation. duration is the length of the output in
+    seconds, without it only the end is reported.
+    """
+    if control is not None:
+        control.check()
+
     print("\nRunning FFmpeg...")
+
+    if control is not None:
+        run_with_control(command, duration, control)
+        return
 
     result = subprocess.run(command)
 
     if result.returncode != 0:
         raise RuntimeError("FFmpeg returned an error.")
+
+
+def run_with_control(command: List[str], duration: Optional[float],
+                     control: RunControl) -> None:
+    command = [
+        command[0], "-progress", "pipe:1", "-nostats", "-v", "error",
+    ] + command[1:]
+
+    # The errors go to a file: FFmpeg would block on a second pipe that
+    # nobody empties.
+    with tempfile.TemporaryFile() as errors:
+        process = subprocess.Popen(
+            command,
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=errors,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+
+        try:
+            for line in process.stdout:
+                fraction = parse_progress(line.decode("ascii", "replace"), duration)
+
+                if fraction is not None:
+                    control.on_progress(fraction)
+
+                control.check()
+
+            process.wait()
+
+        except BaseException as error:
+            process.kill()
+            process.wait()  # Windows cannot delete a file that is still open
+
+            if isinstance(error, RenderCancelled):
+                remove_file(command[-1])
+
+            raise
+
+        finally:
+            process.stdout.close()
+
+        if process.returncode != 0:
+            raise RuntimeError(last_line(errors) or "FFmpeg returned an error.")
+
+    control.on_progress(1.0)
+
+
+def remove_file(path: str) -> None:
+    try:
+        os.remove(path)
+    except OSError as error:
+        if os.path.exists(path):
+            print(f"Could not delete the unfinished file: {error}")
+
+
+def last_line(file: IO[bytes]) -> str:
+    file.seek(0)
+    lines = file.read().decode("utf-8", errors="replace").strip().splitlines()
+
+    return lines[-1] if lines else ""
 
 
 def get_media_duration(ffprobe: str, media_file: str) -> float:

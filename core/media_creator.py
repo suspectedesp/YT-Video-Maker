@@ -16,7 +16,12 @@ from .config import (
     FADE_IN_MS, FADE_OUT_MS,
     SHORT_CROP_POSITION,
 )
-from .ffmpeg_tools import run_command, get_media_duration, get_video_resolution
+from .ffmpeg_tools import (
+    RunControl,
+    get_media_duration,
+    get_video_resolution,
+    run_command,
+)
 from .time_utils import format_time
 
 
@@ -117,8 +122,12 @@ def create_thumbnail(ffmpeg: str, image_file: str, output_file: str) -> None:
 
 
 def create_normal_video(ffmpeg: str, image_file: str, audio_file: str,
-                        output_file: str) -> None:
-    """1920x1080 video from artwork + the full beat."""
+                        output_file: str, duration: Optional[float] = None,
+                        control: Optional[RunControl] = None) -> None:
+    """1920x1080 video from artwork + the full beat.
+
+    duration: length of the beat (seconds), only used for the progress
+    """
     print("\nCreating 1920x1080 video...")
     print(f"Still image at {STILL_FPS:g} fps ({STILL_PRESET})")
 
@@ -149,11 +158,12 @@ def create_normal_video(ffmpeg: str, image_file: str, audio_file: str,
         output_file,
     ]
 
-    run_command(command)
+    run_command(command, duration, control)
 
 
 def create_short_mp3(ffmpeg: str, audio_file: str, output_file: str,
-                     start_time: float, end_time: float) -> None:
+                     start_time: float, end_time: float,
+                     control: Optional[RunControl] = None) -> None:
     """Cut the chosen section of the beat as MP3."""
     duration = end_time - start_time
 
@@ -181,7 +191,7 @@ def create_short_mp3(ffmpeg: str, audio_file: str, output_file: str,
         output_file,
     ]
 
-    run_command(command)
+    run_command(command, duration, control)
 
 
 def get_short_crop(source_width: int, source_height: int,
@@ -236,7 +246,8 @@ def create_synced_short(ffmpeg: str, ffprobe: str, mkv_file: str,
                         audio_file: str, output_file: str,
                         video_start: float, audio_start: float,
                         duration: float,
-                        crop_position: float = SHORT_CROP_POSITION) -> None:
+                        crop_position: float = SHORT_CROP_POSITION,
+                        control: Optional[RunControl] = None) -> None:
     """1080x1920 short cut to the beat section, WITH beat audio.
 
     video_start: start time in the MKV (seconds)
@@ -280,12 +291,13 @@ def create_synced_short(ffmpeg: str, ffprobe: str, mkv_file: str,
         output_file,
     ]
 
-    run_command(command)
+    run_command(command, duration, control)
 
 
 def create_short_from_mkv(ffmpeg: str, ffprobe: str, mkv_file: str,
                           output_file: str,
-                          crop_position: float = SHORT_CROP_POSITION) -> None:
+                          crop_position: float = SHORT_CROP_POSITION,
+                          control: Optional[RunControl] = None) -> None:
     """1080x1920 short from the full MKV (no audio, no trimming)."""
     mkv_duration = get_media_duration(ffprobe, mkv_file)
 
@@ -317,4 +329,4 @@ def create_short_from_mkv(ffmpeg: str, ffprobe: str, mkv_file: str,
         output_file,
     ]
 
-    run_command(command)
+    run_command(command, mkv_duration, control)
