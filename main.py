@@ -10,43 +10,18 @@ import os
 import subprocess
 import sys
 import tkinter as tk
-from dataclasses import dataclass
 from tkinter import filedialog, messagebox
-from typing import Any, Dict, Optional, Union
+from typing import Optional
 
 from core.auto_beat_info import detect_beat_info
-from core.beat_info import create_youtube_file, find_shorts_file, get_beat_info
-from core.config import (
-    ALWAYS_CREATE_FULL_SHORT,
-    AUDIO_EXTENSIONS,
-    IMAGE_EXTENSIONS,
-    VIDEO_EXTENSIONS,
-)
+from core.beat_info import find_shorts_file, get_beat_info
+from core.config import AUDIO_EXTENSIONS, IMAGE_EXTENSIONS, VIDEO_EXTENSIONS
 from core.ffmpeg_tools import find_ffmpeg, get_media_duration
 from core.file_finder import dialog_filetypes, select_file
-from core.media_creator import (
-    create_normal_video,
-    create_short_from_mkv,
-    create_short_mp3,
-    create_thumbnail,
-)
+from core.render_job import Inputs, RenderError, render
 from core.settings_dialog import ask_settings
-from core.summary import RenderResult, show_summary
-from core.synced_short import SyncResult, try_synced_short
-from core.time_utils import StepTimer, format_time
-
-
-@dataclass
-class Inputs:
-    """Everything the user has chosen. mkv_file is "" without a recording."""
-
-    audio_file: str
-    beat_name: str
-    bpm: Union[int, float]
-    image_file: str
-    mkv_file: str
-    shorts_file: str
-    settings: Dict[str, Any]
+from core.summary import show_summary
+from core.time_utils import format_time
 
 
 # ============================================================
@@ -194,131 +169,6 @@ def collect_inputs(root: tk.Tk, ffmpeg: str, ffprobe: str) -> Optional[Inputs]:
 
 
 # ============================================================
-# RENDER (no further interaction)
-# ============================================================
-
-def render(ffmpeg: str, ffprobe: str, inputs: Inputs) -> Optional[RenderResult]:
-    """Create all files.
-
-    Returns None if a step failed (the error has already been shown).
-    """
-    audio_file = inputs.audio_file
-    beat_name = inputs.beat_name
-    mkv_file = inputs.mkv_file
-    settings = inputs.settings
-
-    # --- Output folder & file names --------------------------
-
-    output_folder = os.path.join(os.path.dirname(audio_file), beat_name)
-    os.makedirs(output_folder, exist_ok=True)
-
-    print(f"\nOutput folder:\n{output_folder}")
-
-    normal_output = os.path.join(output_folder, f"{beat_name}_TYPE_BEAT.mp4")
-    short_mp3_output = os.path.join(output_folder, f"{beat_name}_SHORT.mp3")
-    short_video_output = os.path.join(output_folder, f"{beat_name}_SHORT_VIDEO.mp4")
-    synced_output = os.path.join(output_folder, f"{beat_name}_SHORT_VIDEO_SYNCED.mp4")
-    thumbnail_output = os.path.join(output_folder, f"{beat_name}_THUMBNAIL.jpg")
-
-    # Time measurement starts here, after all inputs have been given
-    timer = StepTimer()
-
-    # --- YOUTUBE.txt -----------------------------------------
-
-    try:
-        with timer.step("YOUTUBE.txt"):
-            youtube_file, youtube_warnings = create_youtube_file(
-                inputs.shorts_file, output_folder, beat_name
-            )
-    except Exception as error:
-        messagebox.showerror("YOUTUBE.txt Error", str(error))
-        return None
-
-    # --- Thumbnail -------------------------------------------
-
-    try:
-        with timer.step("Thumbnail"):
-            create_thumbnail(ffmpeg, inputs.image_file, thumbnail_output)
-    except Exception as error:
-        messagebox.showerror("Thumbnail Error", str(error))
-        return None
-
-    # --- Normal video ----------------------------------------
-
-    try:
-        with timer.step("Normal video"):
-            create_normal_video(
-                ffmpeg, inputs.image_file, audio_file, normal_output
-            )
-    except Exception as error:
-        messagebox.showerror("Normal Video Error", str(error))
-        return None
-
-    # --- Short MP3 -------------------------------------------
-
-    try:
-        with timer.step("Short MP3"):
-            create_short_mp3(
-                ffmpeg, audio_file, short_mp3_output,
-                settings["start_time"], settings["end_time"],
-            )
-    except Exception as error:
-        messagebox.showerror("Short MP3 Error", str(error))
-        return None
-
-    # --- Auto-align first (only if the beat is audible in the MKV) ---
-
-    sync = SyncResult()
-
-    if mkv_file:
-        sync = try_synced_short(
-            ffmpeg, ffprobe, mkv_file, audio_file, synced_output, settings,
-            inputs.bpm, timer,
-        )
-
-        if sync.problem:
-            print(f"\nAuto-align skipped: {sync.problem}")
-
-    # --- Full-length Short without audio ---------------------
-    # Only needed if the alignment didn't work (manual alignment in
-    # DaVinci), or if ALWAYS_CREATE_FULL_SHORT is on in config.py.
-
-    has_short_video = False
-
-    if mkv_file:
-        if sync.files and not ALWAYS_CREATE_FULL_SHORT:
-            print(
-                "\nFull-length Short without audio skipped: the aligned "
-                "Short replaces it (ALWAYS_CREATE_FULL_SHORT in config.py)."
-            )
-        else:
-            try:
-                with timer.step("Short video (full length, no audio)"):
-                    create_short_from_mkv(
-                        ffmpeg, ffprobe, mkv_file, short_video_output,
-                        settings["crop_position"],
-                    )
-
-                has_short_video = True
-            except Exception as error:
-                messagebox.showerror("Short Video Error", str(error))
-                return None
-
-    return RenderResult(
-        output_folder=output_folder,
-        normal_video=normal_output,
-        short_mp3=short_mp3_output,
-        short_video=short_video_output if has_short_video else None,
-        thumbnail=thumbnail_output,
-        youtube_file=youtube_file,
-        youtube_warnings=youtube_warnings,
-        settings=settings,
-        sync=sync,
-        timer=timer,
-    )
-
-
-# ============================================================
 # MAIN
 # ============================================================
 
@@ -351,9 +201,10 @@ def main() -> None:
     if inputs is None:
         return
 
-    result = render(ffmpeg, ffprobe, inputs)
-
-    if result is None:
+    try:
+        result = render(ffmpeg, ffprobe, inputs)
+    except RenderError as error:
+        messagebox.showerror(error.title, error.message)
         return
 
     open_folder(result.output_folder)
