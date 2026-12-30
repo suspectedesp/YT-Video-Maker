@@ -20,6 +20,7 @@ def make_beat(**changes):
         known=(120, "Fmin"), suggestion=None, note=None, duration=60.0,
         images=["beats/cover.png", "beats/other.png"],
         videos=["beats/take1.mkv"], shorts_file="beats/shorts.txt",
+        text_files=[],
     )
     values.update(changes)
 
@@ -153,6 +154,66 @@ class AppWindowTest(unittest.TestCase):
         self.assert_ready()
         self.assertEqual(self.window.collect().shorts_file, "my.txt")
         self.assertFalse(button.grid_info())
+
+    def test_other_text_files_are_offered(self):
+        window = self.window
+        files = ["beats/info.txt", "beats/template.txt"]
+
+        # Not without a reason
+        window.show_beat(make_beat())
+        self.assertIsNone(window.shorts_dialog)
+
+        window.show_beat(make_beat(shorts_file=None, text_files=files))
+        dialog = window.shorts_dialog
+        self.assertEqual(dialog.menu.cget("values"), ["info.txt", "template.txt"])
+        self.assertEqual(dialog.menu.get(), "info.txt")
+
+        # Nothing is used before the user has confirmed it
+        self.assert_blocked("shorts.txt")
+
+        dialog.menu_changed("template.txt")
+        dialog.use()
+        self.assertFalse(dialog.winfo_exists())
+        self.assert_ready()
+        self.assertEqual(window.collect().shorts_file, "beats/template.txt")
+
+    def test_offered_text_files_can_be_declined(self):
+        window = self.window
+        beat = make_beat(shorts_file=None, text_files=["beats/info.txt"])
+
+        window.show_beat(beat)
+        first = window.shorts_dialog
+        first.destroy()  # "Not now"
+        self.assert_blocked("shorts.txt")
+        self.assertTrue(window.shorts_button.grid_info())
+
+        # The question of an older beat must not stay open
+        window.show_beat(beat)
+        second = window.shorts_dialog
+        window.show_beat(make_beat())
+        self.assertFalse(second.winfo_exists())
+
+        window.show_beat(beat)
+
+        with mock.patch.object(
+            app_window.filedialog, "askopenfilename", return_value="my.txt"
+        ):
+            window.shorts_dialog.browse()
+
+        self.assertEqual(window.collect().shorts_file, "my.txt")
+
+    def test_window_closes_with_an_open_popup(self):
+        window = app_window.AppWindow("ffmpeg", "ffprobe")
+        window.withdraw()
+        window.show_beat(
+            make_beat(shorts_file=None, text_files=["beats/info.txt"])
+        )
+        window.update()
+
+        window.destroy()  # used to fail because of the timers of the popup
+
+        with self.assertRaises(tk.TclError):
+            window.winfo_exists()
 
     def test_bpm_change_updates_the_bars(self):
         self.window.show_beat(make_beat())

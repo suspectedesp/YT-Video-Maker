@@ -42,7 +42,7 @@ You give it a finished beat, the artwork and optionally a screen recording with 
 
    Or place `ffmpeg` and `ffprobe` (on Windows `ffmpeg.exe` and `ffprobe.exe`) next to `main.py`. That copy is used before the one in your `PATH`.
 
-3. Create a `shorts.txt`. It is the template for the description (see [Description template](#description-template)). The program looks for it next to `main.py` first, then in `core/`, then in the folder of the beat. If it is in none of them, you can select it in the window.
+3. Create a `shorts.txt`. It is the template for the description (see [Description template](#description-template)). The program looks for it next to `main.py` first, then in `core/`, then in the folder of the beat. If it is in none of them, but the beat folder has other text files, the program shows them and asks which one is your `shorts.txt`. You can also select any other file in the window.
 
    To use a different `shorts.txt` per beat, keep it only in the beat folders.
 
@@ -182,6 +182,7 @@ core/
   waveform_view.py       Waveform with the bar selection
   progress_view.py       Progress page
   result_view.py         Page with the created files
+  shorts_dialog.py       Asks which text file is the shorts.txt
   theme.py               Colors, fonts and basic widgets
   window_state.py        Remembers the window size
   background.py          Background threads for the window

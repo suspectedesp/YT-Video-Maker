@@ -46,6 +46,7 @@ from .render_job import (
     render,
 )
 from .result_view import ResultView
+from .shorts_dialog import ShortsDialog
 from .summary import RenderResult, build_console_text
 from .theme import (
     make_entry,
@@ -683,6 +684,7 @@ class AppWindow(ctk.CTk):
 
         self.beat: Optional[BeatData] = None
         self.shorts_file: Optional[str] = None
+        self.shorts_dialog: Optional[ShortsDialog] = None
 
         # Results of refresh()
         self.beat_values: Optional[Tuple[Any, str]] = None
@@ -759,9 +761,10 @@ class AppWindow(ctk.CTk):
     def destroy(self) -> None:
         shutil.rmtree(self.temp_dir, ignore_errors=True)
 
-        # Otherwise Tk complains about timers whose window is gone
+        # Otherwise Tk complains about timers whose window is gone. Not with
+        # after_cancel(): other widgets own some of them and clean up themselves.
         for timer in self.tk.splitlist(self.tk.call("after", "info")):
-            self.after_cancel(timer)
+            self.tk.call("after", "cancel", timer)
 
         super().destroy()
 
@@ -1033,6 +1036,18 @@ class AppWindow(ctk.CTk):
         self.beat = beat
         self.load_waveform(beat.audio_file)
         self.refresh()
+        self.ask_for_shorts_file(beat.text_files)
+
+    def ask_for_shorts_file(self, text_files: List[str]) -> None:
+        """Offer the text files of the beat folder, if there are any."""
+        if self.shorts_dialog is not None:
+            self.shorts_dialog.destroy()  # question about an older beat
+            self.shorts_dialog = None
+
+        if text_files:
+            self.shorts_dialog = ShortsDialog(
+                self, text_files, self.use_shorts_file, self.choose_shorts_file
+            )
 
     def load_waveform(self, audio_file: str) -> None:
         waveform = self.short_card.waveform
@@ -1058,8 +1073,11 @@ class AppWindow(ctk.CTk):
         )
 
         if path:
-            self.shorts_file = path
-            self.refresh()
+            self.use_shorts_file(path)
+
+    def use_shorts_file(self, path: str) -> None:
+        self.shorts_file = path
+        self.refresh()
 
     # --------------------------------------------------------
     # Validation

@@ -18,6 +18,7 @@ class BeatData:
     note:        reason if BPM and key could not be found at all
     images, videos: candidates from the beat folder, best first
     shorts_file: None if there is no shorts.txt
+    text_files:  only then, other text files from the beat folder
     """
 
     audio_file: str
@@ -29,6 +30,7 @@ class BeatData:
     images: List[str]
     videos: List[str]
     shorts_file: Optional[str]
+    text_files: List[str]
 
 
 def load_beat(ffmpeg: str, ffprobe: str, audio_file: str) -> BeatData:
@@ -55,12 +57,17 @@ def load_beat(ffmpeg: str, ffprobe: str, audio_file: str) -> BeatData:
             note = str(error)
 
     folder = os.path.dirname(audio_file)
+    shorts_file = locate_shorts_file(folder)
     images = []
     videos = []
+    text_files = []
 
     if AUTO_FIND_FILES:
         images = find_candidates(folder, IMAGE_EXTENSIONS, name)
         videos = find_candidates(folder, VIDEO_EXTENSIONS, name)
+
+        if shorts_file is None:
+            text_files = find_candidates(folder, (".txt",), name)
 
     return BeatData(
         audio_file=audio_file,
@@ -71,5 +78,6 @@ def load_beat(ffmpeg: str, ffprobe: str, audio_file: str) -> BeatData:
         duration=duration,
         images=images,
         videos=videos,
-        shorts_file=locate_shorts_file(folder),
+        shorts_file=shorts_file,
+        text_files=text_files,
     )

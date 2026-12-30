@@ -49,13 +49,13 @@ class LoadBeatTest(unittest.TestCase):
 
         return path
 
-    def load(self, name, auto_find=True, **suggest):
+    def load(self, name, auto_find=True, shorts_file=None, **suggest):
         with mock.patch.multiple(
             beat_loader,
             AUTO_FIND_FILES=auto_find,
             get_media_duration=mock.Mock(return_value=60.0),
             suggest_beat_info=mock.Mock(**suggest),
-            locate_shorts_file=mock.Mock(return_value=None),
+            locate_shorts_file=mock.Mock(return_value=shorts_file),
         ):
             beat = beat_loader.load_beat(
                 "ffmpeg", "ffprobe", os.path.join(self.folder, name)
@@ -92,6 +92,14 @@ class LoadBeatTest(unittest.TestCase):
         beat = self.load("Dark Trap 140 Fmin.mp3", auto_find=False)
 
         self.assertEqual((beat.images, beat.videos), ([], []))
+
+    def test_other_text_files_without_a_shorts_file(self):
+        text = self.create("template.txt")
+        name = "Dark Trap 140 Fmin.mp3"
+
+        self.assertEqual(self.load(name).text_files, [text])
+        self.assertEqual(self.load(name, shorts_file="shorts.txt").text_files, [])
+        self.assertEqual(self.load(name, auto_find=False).text_files, [])
 
     def test_unreadable_audio(self):
         with mock.patch.object(
