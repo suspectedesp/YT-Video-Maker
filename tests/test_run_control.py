@@ -52,6 +52,33 @@ class RunControlTest(unittest.TestCase):
             self.run_sine(100000, control)
         self.assertFalse(os.path.exists(self.output))
 
+    def test_earlier_file_survives(self):
+        def cancel(control):
+            control.on_progress = lambda fraction: control.cancelled.set()
+            self.run_sine(100000, control)
+
+        def fail(control):
+            with contextlib.redirect_stdout(io.StringIO()):
+                ffmpeg_tools.run_command(
+                    ["ffmpeg", "-y", "-i", "missing.wav", self.output],
+                    duration=1, control=control,
+                )
+
+        for run, error in ((cancel, RenderCancelled), (fail, RuntimeError)):
+            with self.subTest(run.__name__):
+                with open(self.output, "w") as file:
+                    file.write("earlier")
+
+                with self.assertRaises(error):
+                    run(RunControl())
+
+                with open(self.output) as file:
+                    self.assertEqual(file.read(), "earlier")
+
+                self.assertEqual(
+                    os.listdir(os.path.dirname(self.output)), ["out.wav"]
+                )
+
     def test_error_contains_the_reason(self):
         with self.assertRaisesRegex(RuntimeError, "No such file"), \
                 contextlib.redirect_stdout(io.StringIO()):
