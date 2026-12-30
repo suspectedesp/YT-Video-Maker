@@ -80,6 +80,7 @@ The beat is read from the file name. These formats work:
 MyBeat 140 Fmin.mp3
 MyBeat Fmin 140.mp3
 MyBeat 140bpm Fmin.mp3
+MyBeat Fmin 140 bpm.mp3
 ```
 
 Everything before the BPM and key becomes the beat name, so `Dark Trap 140 Fmin.mp3` produces a beat called "Dark Trap".
@@ -106,6 +107,8 @@ Everything is written to a folder named after the beat, next to the beat file.
 | `<name>_SHORT_VIDEO_SYNCED_ALT1.mp4`, `_ALT2` | Alternative cuts, see below |
 | `YOUTUBE.txt` | The finished description |
 
+Videos and the Short MP3 are only replaced when the new version is complete. Shorts of an earlier run that were not replaced stay in the folder, and the program lists them at the end.
+
 If the alignment works, the synced Short is finished and replaces the plain one, which saves a whole video encode. Otherwise you get the plain Short without audio, to combine with the Short MP3 in your editor. Set `ALWAYS_CREATE_FULL_SHORT = True` to always get both.
 
 ### Automatic alignment
@@ -113,6 +116,8 @@ If the alignment works, the synced Short is finished and replaces the plain one,
 If the recording contains the beat, the program compares both audio tracks and finds where the recording sits inside the beat. It then cuts the video to your bars and attaches the clean audio from the beat file.
 
 It falls back to the manual workflow, and tells you why, if the recording has no audio, the audio is silent, the beat cannot be recognized, the recording does not cover the selected bars, or numpy is not installed.
+
+The recording may start before the beat or run past its end, as long as at least half of it (or of the beat, if that is shorter) overlaps.
 
 Loop-based beats repeat, so the same audio fits at several positions. The program then renders its best guess plus up to two alternatives (`_ALT1`, `_ALT2`) and lists them in the summary. By default it assumes the recording starts at your start bar. If you usually record from bar 1 instead, set `SYNC_ASSUME_RECORDING_STARTS = "beat"`.
 
