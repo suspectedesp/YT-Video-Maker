@@ -62,6 +62,8 @@ pip install -r requirements.txt
 
 Start the program with `run.bat` (Windows) or `./run.sh` (Linux/macOS).
 
+`run.bat` starts the program without a console window. Its output goes to `logs/log_<date>.txt` instead, one file per day. If something goes wrong, look there first. To see the output directly, run `.venv\Scripts\python main.py` in a terminal.
+
 1. Choose the beat (`Ctrl+O`, on macOS `Cmd+O`). BPM and key are read from the file name, the file tags or estimated (see below). You can correct them in the window.
 2. First tab: check the recording for the Short. The best match from the beat folder is already selected, the menu offers the others, "No video" (skips the Short video) and "Choose file…". Drag the frame in the large preview, or use the slider, to choose what the Short shows. Then press "Next".
 3. Second tab: check BPM, key and the artwork.
@@ -201,6 +203,7 @@ core/
   calibration.py         Finds the best analysis settings
   ffmpeg_tools.py        Finding and running FFmpeg
   time_utils.py          Time and bar conversion
+  log_file.py            Log file for a start without a console
   ui_utils.py            Opens files and folders
 tests/                   Run with: python -m unittest discover -s tests -v
 ```

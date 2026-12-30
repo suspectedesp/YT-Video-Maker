@@ -17,6 +17,7 @@ from .config import (
     SHORT_CROP_POSITION,
 )
 from .ffmpeg_tools import (
+    NO_WINDOW,
     RunControl,
     get_media_duration,
     get_video_resolution,
@@ -103,7 +104,9 @@ def create_thumbnail(ffmpeg: str, image_file: str, output_file: str) -> None:
             output_file,
         ]
 
-        result = subprocess.run(command, capture_output=True, text=True)
+        result = subprocess.run(
+            command, capture_output=True, text=True, creationflags=NO_WINDOW,
+        )
 
         if result.returncode != 0 or not os.path.isfile(output_file):
             raise RuntimeError(

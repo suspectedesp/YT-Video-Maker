@@ -16,6 +16,11 @@ if TYPE_CHECKING:
     import numpy
 
 
+# Without this, Windows opens a console window for every command if the
+# program itself has none. The flag only exists on Windows.
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+
 class RenderCancelled(Exception):
     """The user cancelled the rendering."""
 
@@ -114,7 +119,7 @@ def run_with_control(command: List[str], duration: Optional[float],
         process = subprocess.Popen(
             command,
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=errors,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            creationflags=NO_WINDOW,
         )
 
         try:
@@ -171,7 +176,9 @@ def get_media_duration(ffprobe: str, media_file: str) -> float:
         media_file,
     ]
 
-    result = subprocess.run(command, capture_output=True, text=True)
+    result = subprocess.run(
+        command, capture_output=True, text=True, creationflags=NO_WINDOW,
+    )
 
     if result.returncode != 0:
         raise RuntimeError(f"Could not read the duration of:\n\n{media_file}")
@@ -199,7 +206,7 @@ def read_media_tags(ffprobe: str, media_file: str) -> Dict[str, str]:
 
     try:
         # FFprobe writes UTF-8, text=True would use the Windows code page
-        result = subprocess.run(command, capture_output=True)
+        result = subprocess.run(command, capture_output=True, creationflags=NO_WINDOW)
         data = json.loads(result.stdout.decode("utf-8", errors="replace"))
 
         sources = [stream.get("tags", {}) for stream in data.get("streams", [])]
@@ -236,7 +243,7 @@ def decode_audio(ffmpeg: str, media_file: str, sample_rate: int, dtype: Any,
         "-f", "f32le", "-",
     ]
 
-    result = subprocess.run(command, capture_output=True)
+    result = subprocess.run(command, capture_output=True, creationflags=NO_WINDOW)
 
     if result.returncode != 0 or not (result.stdout or allow_empty):
         raise RuntimeError(error_message)
@@ -277,7 +284,9 @@ def extract_frame(ffmpeg: str, video_file: str, seconds: float,
         output_png,
     ]
 
-    result = subprocess.run(command, capture_output=True, text=True)
+    result = subprocess.run(
+        command, capture_output=True, text=True, creationflags=NO_WINDOW,
+    )
 
     if result.returncode != 0 or not os.path.isfile(output_png):
         details = (result.stderr or "").strip().splitlines()
@@ -299,7 +308,9 @@ def get_video_resolution(ffprobe: str, video_file: str) -> Tuple[int, int]:
         video_file,
     ]
 
-    result = subprocess.run(command, capture_output=True, text=True)
+    result = subprocess.run(
+        command, capture_output=True, text=True, creationflags=NO_WINDOW,
+    )
 
     if result.returncode != 0:
         raise RuntimeError("Could not read video resolution.")

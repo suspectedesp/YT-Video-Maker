@@ -6,10 +6,14 @@ Everything happens in one window (core/app_window.py): ALL inputs are
 collected first, then everything runs without further interaction.
 """
 
+import sys
 import tkinter as tk
+import traceback
 from tkinter import messagebox
+from typing import Optional
 
 from core.ffmpeg_tools import find_ffmpeg
+from core.log_file import start_log
 
 
 def show_startup_error(title: str, message: str) -> None:
@@ -54,9 +58,31 @@ def main() -> None:
     run(ffmpeg, ffprobe)
 
 
-if __name__ == "__main__":
+def show_crash(error: Exception, log_file: Optional[str]) -> None:
+    message = f"The program has stopped because of an error:\n\n{error!r}"
+
+    if log_file is not None:
+        message += f"\n\nDetails are in the log file:\n{log_file}"
+
+    show_startup_error("Unexpected Error", message)
+
+
+def start() -> int:
+    """Run the program and return its exit code."""
+    log_file = start_log()
+
     try:
         main()
     except KeyboardInterrupt:
         print("\n\nCancelled with Ctrl+C. Files that were already created "
               "stay in the output folder.")
+    except Exception as error:
+        traceback.print_exc()
+        show_crash(error, log_file)
+        return 1
+
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(start())

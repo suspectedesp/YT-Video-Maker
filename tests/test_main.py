@@ -48,5 +48,32 @@ class MissingPackageTest(unittest.TestCase):
         self.assertIn("setup.sh", text)
 
 
+class CrashTest(unittest.TestCase):
+
+    def start(self, error, log_file):
+        with mock.patch.object(main, "main", side_effect=error), \
+                mock.patch.object(main, "start_log", return_value=log_file), \
+                mock.patch.object(main, "show_startup_error") as show_error, \
+                contextlib.redirect_stdout(io.StringIO()), \
+                contextlib.redirect_stderr(io.StringIO()) as errors:
+            exit_code = main.start()
+
+        return exit_code, show_error, errors.getvalue()
+
+    def test_crash_shows_a_message_with_the_log_file(self):
+        exit_code, show_error, errors = self.start(ValueError("broken"), "x/log.txt")
+
+        self.assertEqual(exit_code, 1)
+        self.assertIn("broken", show_error.call_args[0][1])
+        self.assertIn("x/log.txt", show_error.call_args[0][1])
+        self.assertIn("Traceback", errors)
+
+    def test_ctrl_c_is_not_a_crash(self):
+        exit_code, show_error, _ = self.start(KeyboardInterrupt(), None)
+
+        self.assertEqual(exit_code, 0)
+        show_error.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()
