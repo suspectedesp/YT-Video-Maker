@@ -94,6 +94,36 @@ def find_candidates(folder: str, extensions: Sequence[str],
     return [item[3] for item in found]
 
 
+def describe_file(ffprobe: str, kind: str, path: str) -> Tuple[str, float]:
+    """Info line for an image or video, and the time of its preview frame.
+
+    kind is "image" or "video". Whatever cannot be read is left out.
+    """
+    info = [os.path.basename(path)]
+    seconds = 0
+
+    try:
+        width, height = get_video_resolution(ffprobe, path)
+        info.append(f"{width}x{height}")
+    except Exception:
+        pass
+
+    if kind == "video":
+        try:
+            duration = get_media_duration(ffprobe, path)
+            info.append(format_time(duration))
+            seconds = duration / 2
+        except Exception:
+            pass
+
+    try:
+        info.append(format_size(os.path.getsize(path)))
+    except OSError:
+        pass
+
+    return "   |   ".join(info), seconds
+
+
 # ============================================================
 # Confirmation window
 # ============================================================
@@ -256,30 +286,8 @@ class ConfirmDialog:
 
     def load_preview(self, path):
         """Create the preview image and the info line for one file."""
-        info = [os.path.basename(path)]
+        info, seconds = describe_file(self.ffprobe, self.kind, path)
         image = None
-        seconds = 0
-
-        # The info line is optional: if reading it fails, the preview is
-        # still tried.
-        try:
-            width, height = get_video_resolution(self.ffprobe, path)
-            info.append(f"{width}x{height}")
-        except Exception:
-            pass
-
-        if self.kind == "video":
-            try:
-                duration = get_media_duration(self.ffprobe, path)
-                info.append(format_time(duration))
-                seconds = duration / 2
-            except Exception:
-                pass
-
-        try:
-            info.append(format_size(os.path.getsize(path)))
-        except OSError:
-            pass
 
         try:
             frame_file = os.path.join(
@@ -301,7 +309,7 @@ class ConfirmDialog:
             print(f"No preview for {os.path.basename(path)}: {error}")
 
         self.previews[path] = image
-        self.infos[path] = "   |   ".join(info)
+        self.infos[path] = info
 
     def show_selected(self):
         path = self.selected_path()

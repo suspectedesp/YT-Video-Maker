@@ -3,7 +3,7 @@
 import os
 import re
 from tkinter import filedialog
-from typing import List, Tuple
+from typing import List, Optional, Tuple
 
 from .config import (
     AFTER_TIMESTAMPS,
@@ -75,16 +75,23 @@ def get_beat_info(audio_file: str) -> Tuple[str, int, str]:
     return " ".join(beat_name_parts), bpm, key
 
 
-def find_shorts_file(beat_folder: str) -> str:
-    """Look for shorts.txt in the project folder, core/ and the beat's folder.
-
-    Asks the user if it's missing.
-    """
+def locate_shorts_file(beat_folder: str) -> Optional[str]:
+    """Look for shorts.txt in the project folder, core/ and the beat's folder."""
     for folder in (BASE_FOLDER, CORE_FOLDER, beat_folder):
         shorts_file = os.path.join(folder, "shorts.txt")
 
         if os.path.isfile(shorts_file):
             return shorts_file
+
+    return None
+
+
+def find_shorts_file(beat_folder: str) -> str:
+    """Like locate_shorts_file, but asks the user if it's missing."""
+    shorts_file = locate_shorts_file(beat_folder)
+
+    if shorts_file:
+        return shorts_file
 
     print("\nshorts.txt not found next to main.py or the beat.")
     print("Select your shorts.txt manually...")

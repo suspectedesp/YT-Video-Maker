@@ -107,6 +107,22 @@ def read_values(bpm_text: str, key_text: str) -> Tuple[Number, str]:
     return normalize_bpm(bpm), NOTE_NAMES[tonic] + mode
 
 
+def resolve_values(bpm_text: str, key_text: str,
+                   known: Optional[Tuple[Number, str]]) -> Tuple[Number, str]:
+    """Like read_values, but keeps unchanged values from the file name.
+
+    known is (bpm, key) from the file name. Those are used as they are, even
+    outside BPM_LIMITS or with an unusual key.
+    """
+    if known is not None:
+        texts = (bpm_text.strip(), key_text.strip())
+
+        if texts == (format_bpm(known[0]), known[1]):
+            return known
+
+    return read_values(bpm_text, key_text)
+
+
 def tempo_conflict(tag_bpm: float, audio_bpm: float) -> bool:
     """True if the tempos differ by more than 4% and not by a factor of 2."""
     return all(
@@ -342,8 +358,12 @@ def ask_confirmation(root: tk.Tk, file_name: str,
 
 
 # ============================================================
-# ENTRY POINT FOR main.py
+# FINDING THE VALUES
 # ============================================================
+
+class BeatInfoError(Exception):
+    """BPM and key could not be found, the text explains why."""
+
 
 def estimate_beat_info(ffmpeg: str, audio_file: str) -> Dict[str, Any]:
     """Run the analysis. Raises ImportError if numpy is missing."""
@@ -352,20 +372,13 @@ def estimate_beat_info(ffmpeg: str, audio_file: str) -> Dict[str, Any]:
     return analyze_file(ffmpeg, audio_file, **analysis_settings())
 
 
-def detect_beat_info(
-    root: tk.Tk, ffmpeg: str, audio_file: str, filename_error: Exception,
-    ffprobe: str,
-) -> Tuple[Optional[Tuple[str, Number, str]], Optional[str]]:
-    """Find name, BPM and key for a file whose name does not contain them.
+def suggest_beat_info(ffmpeg: str, ffprobe: str, audio_file: str,
+                      filename_error: Exception) -> Dict[str, Any]:
+    """Find BPM and key in the file tags and the audio.
 
-    Returns (info, cancel_reason):
-      info          (beat_name, bpm, key), or None if nothing can be used
-      cancel_reason text for the "cancelled" message if the user cancelled,
-                    otherwise None (errors are already shown in a dialog)
+    Returns the result of merge_values. Raises BeatInfoError if a value is
+    missing; filename_error becomes part of its text.
     """
-    file_name = os.path.basename(audio_file)
-    beat_name = os.path.splitext(file_name)[0]
-
     print("\nThe file name has no BPM and key.")
 
     tags = read_audio_tags(ffprobe, audio_file)
@@ -380,14 +393,12 @@ def detect_beat_info(
 
     except ImportError as error:
         if not has_all_tags:
-            messagebox.showerror(
-                "BPM and key missing",
+            raise BeatInfoError(
                 f"{filename_error}\n\n"
                 "BPM and key can also be estimated from the audio, but that is "
                 f"not possible right now ({error}).\n"
-                "Install the requirements with:  pip install -r requirements.txt",
-            )
-            return None, None
+                "Install the requirements with:  pip install -r requirements.txt"
+            ) from error
 
         print(f"Not possible ({error}), using the file tags only.")
 
@@ -395,13 +406,11 @@ def detect_beat_info(
         reason = (str(error).strip() or repr(error)).splitlines()[0]
 
         if not has_all_tags:
-            messagebox.showerror(
-                "BPM and key missing",
+            raise BeatInfoError(
                 f"{filename_error}\n\n"
                 "Estimating them from the audio did not work:\n"
-                f"{reason}",
-            )
-            return None, None
+                f"{reason}"
+            ) from error
 
         print(f"Not possible ({reason}), using the file tags only.")
 
@@ -419,6 +428,29 @@ def detect_beat_info(
 
     if result["bpm_conflict"]:
         print(result["bpm_conflict"])
+
+    return result
+
+
+def detect_beat_info(
+    root: tk.Tk, ffmpeg: str, audio_file: str, filename_error: Exception,
+    ffprobe: str,
+) -> Tuple[Optional[Tuple[str, Number, str]], Optional[str]]:
+    """Find name, BPM and key for a file whose name does not contain them.
+
+    Returns (info, cancel_reason):
+      info          (beat_name, bpm, key), or None if nothing can be used
+      cancel_reason text for the "cancelled" message if the user cancelled,
+                    otherwise None (errors are already shown in a dialog)
+    """
+    file_name = os.path.basename(audio_file)
+    beat_name = os.path.splitext(file_name)[0]
+
+    try:
+        result = suggest_beat_info(ffmpeg, ffprobe, audio_file, filename_error)
+    except BeatInfoError as error:
+        messagebox.showerror("BPM and key missing", str(error))
+        return None, None
 
     values = ask_confirmation(root, file_name, result)
 
