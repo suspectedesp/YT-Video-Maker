@@ -72,6 +72,15 @@ class SettingsDialogTest(unittest.TestCase):
         self.assertEqual(card.start_label.cget("text"), "Start bar")
         self.assertEqual(card.end_label.cget("text"), "Chorus end bar")
 
+    def test_available_before_a_beat_is_chosen(self):
+        self.dialog.destroy()
+        self.assertEqual(self.window.page, "empty")
+
+        with mock.patch.object(app_window, "SettingsDialog") as dialog:
+            self.window.empty_settings_button.invoke()
+
+        dialog.assert_called_once()
+
     def test_current_values_are_shown(self):
         self.dialog.destroy()
         user_settings.apply({"AFTER_TIMESTAMPS": "bye", "THUMBNAIL_MODE": "fill"})

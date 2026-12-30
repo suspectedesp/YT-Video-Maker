@@ -149,7 +149,7 @@ BEFORE_TIMESTAMPS
 AFTER_TIMESTAMPS
 ```
 
-You can enter `BEFORE_TIMESTAMPS` and `AFTER_TIMESTAMPS` in the window ("Settings", next to the tabs) or in `core/config.py`. Both are empty by default, and empty parts are skipped. The word `BEATNAME` is replaced with the beat name in all three parts.
+You can enter `BEFORE_TIMESTAMPS` and `AFTER_TIMESTAMPS` in the window ("Settings") or in `core/config.py`. Both are empty by default, and empty parts are skipped. The word `BEATNAME` is replaced with the beat name in all three parts.
 
 ```python
 BEFORE_TIMESTAMPS = """
@@ -160,7 +160,7 @@ Credit: prod. by YourName
 
 ## Configuration
 
-The button "Settings" next to the tabs changes the most common settings: the description text, `LEAD_IN_BARS`, `LEAD_OUT_BARS`, `SYNC_ASSUME_RECORDING_STARTS`, `ALWAYS_CREATE_FULL_SHORT` and `THUMBNAIL_MODE`. They apply immediately and are saved in `user_settings.json`. A value from there wins over `core/config.py`.
+The button "Settings", on the start page and next to the tabs, changes the most common settings for all beats: the description text, `LEAD_IN_BARS`, `LEAD_OUT_BARS`, `SYNC_ASSUME_RECORDING_STARTS`, `ALWAYS_CREATE_FULL_SHORT` and `THUMBNAIL_MODE`. They apply immediately and are saved in `user_settings.json`. A value from there wins over `core/config.py`.
 
 All settings and their defaults are in `core/config.py` and are commented there. The ones you are most likely to change:
 

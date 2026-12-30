@@ -44,7 +44,7 @@ class SettingsDialog(Popup):
     def __init__(self, parent: ctk.CTk, values: Dict[str, Any],
                  defaults: Dict[str, Any],
                  on_save: Callable[[Dict[str, Any]], None]):
-        super().__init__(parent, "Settings")
+        super().__init__(parent, "Settings for all beats")
 
         self.defaults = defaults
         self.on_save = on_save

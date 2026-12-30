@@ -816,8 +816,13 @@ class AppWindow(ctk.CTk):
         ).pack(padx=2 * theme.SPACE_XL)
 
         theme.primary_button(card, "Choose beat", self.choose_beat).pack(
-            pady=(theme.SPACE_L, theme.SPACE_XL)
+            pady=(theme.SPACE_L, theme.SPACE_S)
         )
+
+        self.empty_settings_button = theme.secondary_button(
+            card, "Settings", self.open_settings
+        )
+        self.empty_settings_button.pack(pady=(0, theme.SPACE_XL))
 
         # Only visible after an error, see show_load_error
         self.empty_error = make_label(card, color=theme.ERROR)
