@@ -228,6 +228,9 @@ ffprobe.exe
 # Size of the main window, written by the program
 /window_state.json
 
+# Settings from the window, they replace the defaults in core/config.py
+/user_settings.json
+
 # Output of the program when it runs without a console window
 /logs/
 

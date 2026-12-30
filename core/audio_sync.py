@@ -14,9 +14,9 @@ Requires numpy (pip install numpy). Without numpy this step is skipped.
 import subprocess
 from typing import List, Optional, Tuple
 
+from . import config
 from .config import (
     SYNC_AMBIGUOUS_RATIO,
-    SYNC_ASSUME_RECORDING_STARTS,
     SYNC_MAX_VARIANTS,
     SYNC_MIN_CONFIDENCE,
     SYNC_SAMPLE_RATE,
@@ -246,7 +246,7 @@ def choose_cuts(
     if not valid:
         return [], problems[0] if problems else "No usable alignment found."
 
-    if SYNC_ASSUME_RECORDING_STARTS == "beat":
+    if config.SYNC_ASSUME_RECORDING_STARTS == "beat":
         valid.sort(key=lambda item: abs(item[0]))
     else:
         valid.sort(key=lambda item: item[1])

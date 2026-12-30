@@ -5,10 +5,9 @@ import os
 import re
 from typing import List, Optional, Tuple
 
+from . import config
 from .config import (
-    AFTER_TIMESTAMPS,
     BASE_FOLDER,
-    BEFORE_TIMESTAMPS,
     BPM_LIMITS,
     CORE_FOLDER,
     YOUTUBE_MAX_DESCRIPTION,
@@ -93,9 +92,9 @@ def locate_shorts_file(beat_folder: str) -> Optional[str]:
 def build_youtube_text(timestamps_text: str, beat_name: str) -> str:
     """Assemble the description: before + timestamps + after."""
     parts = [
-        BEFORE_TIMESTAMPS.strip("\r\n"),
+        config.BEFORE_TIMESTAMPS.strip("\r\n"),
         timestamps_text.strip("\r\n"),
-        AFTER_TIMESTAMPS.strip("\r\n"),
+        config.AFTER_TIMESTAMPS.strip("\r\n"),
     ]
 
     # Skip whitespace-only parts
@@ -119,7 +118,7 @@ def check_youtube_text(text: str) -> List[str]:
         warnings.append(
             f"The description has {length} characters, YouTube allows "
             f"{YOUTUBE_MAX_DESCRIPTION} ({length - YOUTUBE_MAX_DESCRIPTION} "
-            "too many). Shorten the texts in config.py or shorts.txt."
+            "too many). Shorten the texts in the settings or shorts.txt."
         )
 
     hashtags = re.findall(r"#\w+", text)

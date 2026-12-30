@@ -1,7 +1,7 @@
 import unittest
 from unittest import mock
 
-from core import bar_range, time_utils
+from core import bar_range, config, time_utils
 
 
 class ReadBarsTest(unittest.TestCase):
@@ -9,7 +9,7 @@ class ReadBarsTest(unittest.TestCase):
 
     def setUp(self):
         for patcher in (
-            mock.patch.multiple(bar_range, LEAD_IN_BARS=1, LEAD_OUT_BARS=0),
+            mock.patch.multiple(config, LEAD_IN_BARS=1, LEAD_OUT_BARS=0),
             mock.patch.multiple(time_utils, BEATS_PER_BAR=4, BAR_OFFSET_SECONDS=0.0),
         ):
             patcher.start()

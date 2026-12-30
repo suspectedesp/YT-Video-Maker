@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from core import beat_info
+from core import beat_info, config
 
 
 class GetBeatInfoTest(unittest.TestCase):
@@ -52,7 +52,7 @@ class YoutubeTextTest(unittest.TestCase):
 
     def test_beatname_is_replaced_in_all_parts(self):
         with mock.patch.multiple(
-            beat_info,
+            config,
             BEFORE_TIMESTAMPS="\nBEATNAME before\n",
             AFTER_TIMESTAMPS="\nafter BEATNAME\n",
         ):
@@ -64,7 +64,7 @@ class YoutubeTextTest(unittest.TestCase):
 
     def test_empty_parts_are_skipped(self):
         with mock.patch.multiple(
-            beat_info, BEFORE_TIMESTAMPS="", AFTER_TIMESTAMPS=" \n"
+            config, BEFORE_TIMESTAMPS="", AFTER_TIMESTAMPS=" \n"
         ):
             self.assertEqual(beat_info.build_youtube_text("0:00", "X"), "0:00\n")
 

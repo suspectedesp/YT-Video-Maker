@@ -7,6 +7,7 @@ import customtkinter as ctk
 
 from . import theme
 from .beat_info import read_text_file
+from .popup import Popup
 
 # Enough to recognize the file
 PREVIEW_CHARACTERS = 2000
@@ -19,7 +20,7 @@ def read_start(path: str) -> str:
         return f"Could not read this file: {error}"
 
 
-class ShortsDialog(ctk.CTkToplevel):
+class ShortsDialog(Popup):
     """Offers text files, best first. They must be in the same folder.
 
     on_use(path) is called with the confirmed file, on_browse() if the user
@@ -28,26 +29,18 @@ class ShortsDialog(ctk.CTkToplevel):
 
     def __init__(self, parent: ctk.CTk, paths: List[str],
                  on_use: Callable[[str], None], on_browse: Callable[[], None]):
-        super().__init__(parent, fg_color=theme.BG)
+        super().__init__(parent, "shorts.txt")
 
-        self.parent = parent
         self.paths = {os.path.basename(path): path for path in paths}
         self.on_use = on_use
         self.on_browse = on_browse
 
-        self.title("shorts.txt")
-        self.transient(parent)
-        # After transient(), which resets the dark title bar. This sets it again.
-        self.resizable(False, False)
         self.build()
         self.menu_changed(os.path.basename(paths[0]))
         self.center()
 
-        # The main window waits. Only possible once the popup is visible.
-        self.bind("<Map>", self.shown)
         self.bind("<Return>", lambda event: self.use())
         self.bind("<KP_Enter>", lambda event: self.use())
-        self.bind("<Escape>", lambda event: self.destroy())
 
     def build(self) -> None:
         card = theme.card(self)
@@ -100,23 +93,6 @@ class ShortsDialog(ctk.CTkToplevel):
         theme.primary_button(card, "Yes, use this file", self.use).grid(
             row=4, column=2, padx=(0, padx), pady=pady
         )
-
-    def center(self) -> None:
-        """Move the popup to the middle of the main window."""
-        self.update_idletasks()
-
-        parent = self.parent
-        x = parent.winfo_rootx() + (
-            parent.winfo_width() - self.winfo_reqwidth()) // 2
-        y = parent.winfo_rooty() + (
-            parent.winfo_height() - self.winfo_reqheight()) // 2
-
-        self.geometry(f"+{max(0, x)}+{max(0, y)}")
-
-    def shown(self, event) -> None:
-        if event.widget is self:
-            self.grab_set()
-            self.focus_set()
 
     def menu_changed(self, name: str) -> None:
         self.menu.set(name)

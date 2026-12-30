@@ -4,14 +4,14 @@ import subprocess
 import unittest
 from unittest import mock
 
-from core import media_creator
+from core import config, media_creator
 
 # Fixed values, so that personal changes in config.py do not break the tests
 CONFIG = {
     "NORMAL_WIDTH": 1920, "NORMAL_HEIGHT": 1080,
     "SHORT_WIDTH": 1080, "SHORT_HEIGHT": 1920,
     "THUMBNAIL_WIDTH": 1280, "THUMBNAIL_HEIGHT": 720,
-    "THUMBNAIL_MODE": "fit", "THUMBNAIL_MAX_BYTES": 2 * 1024 * 1024,
+    "THUMBNAIL_MAX_BYTES": 2 * 1024 * 1024,
     "VIDEO_CODEC": "libx264", "AUDIO_CODEC": "aac",
     "CRF": 18, "AUDIO_BITRATE": "320k",
     "STILL_FPS": 2, "STILL_PRESET": "veryfast",
@@ -46,6 +46,7 @@ class MediaCreatorTest(unittest.TestCase):
 
         for patcher in (
             mock.patch.multiple(media_creator, **CONFIG),
+            mock.patch.object(config, "THUMBNAIL_MODE", "fit"),
             mock.patch("subprocess.run", self.fake.run),
         ):
             patcher.start()
@@ -140,7 +141,7 @@ class CommandTest(MediaCreatorTest):
     def test_thumbnail_fill_lowers_the_quality(self):
         sizes = [3 * 1024 * 1024, 1000]
 
-        with mock.patch.object(media_creator, "THUMBNAIL_MODE", "fill"), \
+        with mock.patch.object(config, "THUMBNAIL_MODE", "fill"), \
                 mock.patch("os.path.isfile", return_value=True), \
                 mock.patch("os.path.getsize", side_effect=sizes):
             media_creator.create_thumbnail("ffmpeg", "art.png", "out.jpg")

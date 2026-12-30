@@ -1,4 +1,8 @@
-"""Central settings for the Type Beat Video Maker."""
+"""Central settings for the Type Beat Video Maker.
+
+These are the defaults. The settings that can be changed in the window are
+saved in user_settings.json, and a value from there wins over this file.
+"""
 
 import os
 

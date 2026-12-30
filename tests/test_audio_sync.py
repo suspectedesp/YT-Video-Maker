@@ -6,12 +6,11 @@ try:
 except ImportError:
     np = None
 
-from core import audio_sync
+from core import audio_sync, config
 
 
-@mock.patch.multiple(
-    audio_sync, SYNC_ASSUME_RECORDING_STARTS="bars", SYNC_MAX_VARIANTS=3
-)
+@mock.patch.object(config, "SYNC_ASSUME_RECORDING_STARTS", "bars")
+@mock.patch.multiple(audio_sync, SYNC_MAX_VARIANTS=3)
 class ChooseCutsTest(unittest.TestCase):
 
     def test_recording_starts_at_the_bars(self):
@@ -21,7 +20,7 @@ class ChooseCutsTest(unittest.TestCase):
         )
 
     def test_recording_starts_with_the_beat(self):
-        with mock.patch.object(audio_sync, "SYNC_ASSUME_RECORDING_STARTS", "beat"):
+        with mock.patch.object(config, "SYNC_ASSUME_RECORDING_STARTS", "beat"):
             cuts, problem = audio_sync.choose_cuts([16, 0, 8], 16, 32, 40)
 
         self.assertEqual(cuts, [(0, 16), (8, 8), (16, 0.0)])

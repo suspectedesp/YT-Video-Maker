@@ -149,7 +149,7 @@ BEFORE_TIMESTAMPS
 AFTER_TIMESTAMPS
 ```
 
-`BEFORE_TIMESTAMPS` and `AFTER_TIMESTAMPS` are set in `core/config.py`, empty parts are skipped. The word `BEATNAME` is replaced with the beat name in all three parts.
+You can enter `BEFORE_TIMESTAMPS` and `AFTER_TIMESTAMPS` in the window ("Settings", next to the tabs) or in `core/config.py`. Both are empty by default, and empty parts are skipped. The word `BEATNAME` is replaced with the beat name in all three parts.
 
 ```python
 BEFORE_TIMESTAMPS = """
@@ -160,7 +160,9 @@ Credit: prod. by YourName
 
 ## Configuration
 
-All settings live in `core/config.py` and are commented there. The ones you are most likely to change:
+The button "Settings" next to the tabs changes the most common settings: the description text, `LEAD_IN_BARS`, `LEAD_OUT_BARS`, `SYNC_ASSUME_RECORDING_STARTS`, `ALWAYS_CREATE_FULL_SHORT` and `THUMBNAIL_MODE`. They apply immediately and are saved in `user_settings.json`. A value from there wins over `core/config.py`.
+
+All settings and their defaults are in `core/config.py` and are commented there. The ones you are most likely to change:
 
 | Setting | Default | Description |
 | --- | --- | --- |
@@ -183,12 +185,15 @@ analyze_beats.py         Starts the BPM/key analysis for many beats
 setup.bat, setup.sh      One-step setup
 run.bat, run.sh          Start the program
 core/
-  config.py              All settings
+  config.py              All settings and their defaults
   app_window.py          Main window
   crop_view.py           Preview and crop selection
   waveform_view.py       Waveform with the bar selection
   progress_view.py       Progress page
   result_view.py         Page with the created files
+  popup.py               Base for the popups
+  settings_dialog.py     Settings in the window
+  user_settings.py       Loads and saves these settings
   shorts_dialog.py       Asks which text file is the shorts.txt
   theme.py               Colors, fonts and basic widgets
   window_state.py        Remembers the window size

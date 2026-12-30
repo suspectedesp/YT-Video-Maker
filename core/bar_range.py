@@ -3,7 +3,8 @@
 import math
 from typing import Dict, Optional
 
-from .config import LEAD_IN_BARS, LEAD_OUT_BARS, SHORTS_MAX_SECONDS
+from . import config
+from .config import SHORTS_MAX_SECONDS
 from .time_utils import bar_to_seconds, format_time, seconds_to_bar
 
 # Tolerance in case rounding pushes the end bar slightly past the end of the beat
@@ -79,10 +80,10 @@ def read_bars(start_text: str, end_text: str, bpm: float,
         )
 
     # ...while lead-in/out are clamped if needed.
-    start_bar = max(1.0, chorus_bar - LEAD_IN_BARS)
+    start_bar = max(1.0, chorus_bar - config.LEAD_IN_BARS)
     start_time = max(0.0, bar_to_seconds(start_bar, bpm))
 
-    end_bar = chorus_end_bar + LEAD_OUT_BARS
+    end_bar = chorus_end_bar + config.LEAD_OUT_BARS
     end_time = bar_to_seconds(end_bar, bpm)
 
     if end_time > audio_duration:
@@ -127,22 +128,22 @@ def describe_bars(bars: Dict[str, float]) -> str:
         f"({fmt(round(end_bar - start_bar, 2))} bars)"
     )
 
-    if LEAD_IN_BARS:
+    if config.LEAD_IN_BARS:
         text += (
             f"\nChorus starts at bar {fmt(bars['chorus_bar'])}, "
             f"Short starts {fmt(lead_in)} bar(s) earlier"
         )
 
-        if lead_in < LEAD_IN_BARS:
+        if lead_in < config.LEAD_IN_BARS:
             text += " (limited by the start of the beat)"
 
-    if LEAD_OUT_BARS:
+    if config.LEAD_OUT_BARS:
         text += (
             f"\nChorus ends at bar {fmt(bars['chorus_end_bar'])}, "
             f"Short ends {fmt(round(lead_out, 2))} bar(s) later"
         )
 
-        if lead_out < LEAD_OUT_BARS - 0.01:
+        if lead_out < config.LEAD_OUT_BARS - 0.01:
             text += " (limited by the end of the beat)"
 
     return text

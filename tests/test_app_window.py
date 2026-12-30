@@ -60,7 +60,7 @@ class AppWindowTest(unittest.TestCase):
             mock.patch.object(app_window, "load_size", return_value=None),
             mock.patch.object(app_window, "load_peaks", return_value=[0.5, 1.0]),
             mock.patch.multiple(
-                "core.bar_range", LEAD_IN_BARS=1, LEAD_OUT_BARS=0
+                "core.config", LEAD_IN_BARS=1, LEAD_OUT_BARS=0
             ),
             mock.patch.multiple(
                 "core.time_utils", BEATS_PER_BAR=4, BAR_OFFSET_SECONDS=0.0
