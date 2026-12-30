@@ -74,6 +74,15 @@ class RenderJobTest(unittest.TestCase):
             self.steps[5:], [(step, "done", "") for step in expected[1:]]
         )
 
+    def test_old_shorts_are_reported_but_kept(self):
+        output = os.path.join(self.folder, "Beat")
+        os.mkdir(output)
+        old = os.path.join(output, "Beat_SHORT_VIDEO_SYNCED_ALT1.mp4")
+        open(old, "w").close()
+
+        self.assertEqual(self.render(mkv_file="").old_files, [old])
+        self.assertTrue(os.path.exists(old))
+
     def test_failed_step_has_the_old_title(self):
         self.media.create_thumbnail.side_effect = RuntimeError("boom")
 

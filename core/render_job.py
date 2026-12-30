@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
 from .beat_info import create_youtube_file
-from .config import ALWAYS_CREATE_FULL_SHORT
+from .config import ALWAYS_CREATE_FULL_SHORT, SYNC_MAX_VARIANTS
 from .ffmpeg_tools import RenderCancelled, RunControl, get_media_duration
 from .media_creator import (
     create_normal_video,
@@ -15,7 +15,7 @@ from .media_creator import (
     create_thumbnail,
 )
 from .summary import RenderResult
-from .synced_short import SyncResult, try_synced_short
+from .synced_short import SyncResult, alt_path, try_synced_short
 from .time_utils import StepTimer
 
 STEP_LABELS = {
@@ -281,6 +281,23 @@ def render(ffmpeg: str, ffprobe: str, inputs: Inputs,
 
             has_short_video = True
 
+    # --- Shorts of an earlier run ----------------------------
+    # They are not deleted, but the summary mentions them.
+
+    created = [path for path, _, _ in sync.files]
+
+    if has_short_video:
+        created.append(short_video_output)
+
+    possible = [short_video_output, synced_output] + [
+        alt_path(synced_output, number)
+        for number in range(1, SYNC_MAX_VARIANTS)
+    ]
+    old_files = [
+        path for path in possible
+        if path not in created and os.path.isfile(path)
+    ]
+
     return RenderResult(
         output_folder=output_folder,
         normal_video=normal_output,
@@ -292,4 +309,5 @@ def render(ffmpeg: str, ffprobe: str, inputs: Inputs,
         settings=settings,
         sync=sync,
         timer=timer,
+        old_files=old_files,
     )

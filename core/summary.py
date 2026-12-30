@@ -1,6 +1,7 @@
 """Result of the rendering and its summary."""
 
-from dataclasses import dataclass
+import os
+from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
 from .config import SHOW_TIMING
@@ -25,7 +26,10 @@ MANUAL_ALIGN_NOTE = (
 
 @dataclass
 class RenderResult:
-    """Everything that was created. short_video is None if it was skipped."""
+    """Everything that was created. short_video is None if it was skipped.
+
+    old_files: Shorts of an earlier run that this run did not replace
+    """
 
     output_folder: str
     normal_video: str
@@ -37,6 +41,7 @@ class RenderResult:
     settings: Dict[str, Any]
     sync: SyncResult
     timer: StepTimer
+    old_files: List[str] = field(default_factory=list)
 
 
 def format_bars(settings: Dict[str, Any]) -> str:
@@ -47,6 +52,15 @@ def format_warnings(warnings: List[str]) -> str:
     return (
         "ATTENTION - YouTube limits (YOUTUBE.txt):\n"
         + "\n".join(f"- {warning}" for warning in warnings)
+    )
+
+
+def format_old_files(old_files: List[str]) -> str:
+    names = "\n".join(os.path.basename(path) for path in old_files)
+
+    return (
+        "These files are from an earlier run and may show other bars:\n"
+        f"{names}"
     )
 
 
@@ -77,6 +91,9 @@ def build_console_text(result: RenderResult) -> str:
         parts.append(format_warnings(result.youtube_warnings))
 
     parts.append(f"Thumbnail:\n{result.thumbnail}")
+
+    if result.old_files:
+        parts.append(format_old_files(result.old_files))
 
     if SHOW_TIMING:
         parts.append(f"Time per step:\n{result.timer.summary()}")
@@ -129,5 +146,8 @@ def result_notes(result: RenderResult) -> List[Tuple[str, str]]:
 
     if result.short_video:
         notes.append(("Short without audio", "\n".join(NO_AUDIO_NOTE)))
+
+    if result.old_files:
+        notes.append(("Old files", format_old_files(result.old_files)))
 
     return notes
