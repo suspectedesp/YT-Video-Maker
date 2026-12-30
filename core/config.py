@@ -277,11 +277,6 @@ SHORTS_MAX_SECONDS = 180
 # """
 # ------------------------------------------------------------
 
-BEFORE_TIMESTAMPS = """
-Example text before timestamps
-yea
-"""
+BEFORE_TIMESTAMPS = ""
 
-AFTER_TIMESTAMPS = """
-Example text after timestamps
-"""
+AFTER_TIMESTAMPS = ""
