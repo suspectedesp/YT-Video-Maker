@@ -315,13 +315,18 @@ def extract_frame(ffmpeg: str, video_file: str, seconds: float,
 
 
 def get_video_resolution(ffprobe: str, video_file: str) -> Tuple[int, int]:
-    """Resolution (width, height) of the first video stream."""
+    """Resolution (width, height) of the first video stream, as displayed.
+
+    Phones store upright videos sideways, with a rotation that FFmpeg applies
+    before all filters.
+    """
     command = [
         ffprobe,
         "-v", "error",
         "-select_streams", "v:0",
-        "-show_entries", "stream=width,height",
-        "-of", "csv=s=x:p=0",
+        "-show_entries",
+        "stream=width,height:stream_side_data=rotation:stream_tags=rotate",
+        "-of", "json",
         video_file,
     ]
 
@@ -333,9 +338,18 @@ def get_video_resolution(ffprobe: str, video_file: str) -> Tuple[int, int]:
         raise RuntimeError("Could not read video resolution.")
 
     try:
-        # Use the first line only (some files report more than one stream)
-        first_line = result.stdout.strip().splitlines()[0]
-        width, height = first_line.split("x")[:2]
-        return int(width), int(height)
+        stream = json.loads(result.stdout)["streams"][0]
+        width, height = int(stream["width"]), int(stream["height"])
+
+        # Older FFmpeg versions only have the tag
+        rotation = stream.get("tags", {}).get("rotate", 0)
+
+        for side_data in stream.get("side_data_list", []):
+            rotation = side_data.get("rotation", rotation)
+
+        if round(float(rotation)) % 180 == 90:
+            return height, width
+
+        return width, height
     except Exception as error:
         raise RuntimeError("Could not determine video resolution.") from error
