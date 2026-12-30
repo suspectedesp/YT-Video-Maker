@@ -12,7 +12,12 @@ from typing import Any, Callable, Dict, List, NamedTuple, Optional, Sequence, Tu
 import customtkinter as ctk
 
 from . import theme
-from .auto_beat_info import normalize_bpm, relative_key, resolve_values
+from .auto_beat_info import (
+    FROM_AUDIO,
+    normalize_bpm,
+    relative_key,
+    resolve_values,
+)
 from .background import BackgroundRunner
 from .bar_range import default_end_bar, describe_bars, fmt, read_bars
 from .beat_loader import BeatData, load_beat
@@ -229,6 +234,7 @@ class BeatCard:
         bpm_choices: List[str] = []
         key_choices: List[str] = []
         source = None
+        source_color = theme.MUTED
         warnings = []
 
         if beat.known is not None:
@@ -251,6 +257,10 @@ class BeatCard:
                 "Please check them."
             )
 
+            # Values from the tags are reliable, estimates are not
+            if FROM_AUDIO in (result["bpm_source"], result["key_source"]):
+                source_color = theme.WARNING
+
             if result["bpm_conflict"]:
                 warnings.append(result["bpm_conflict"])
 
@@ -269,6 +279,7 @@ class BeatCard:
         self.show_choices(self.bpm_choices, bpm_choices, self.bpm_var)
         self.show_choices(self.key_choices, key_choices, self.key_var)
 
+        self.source.configure(text_color=source_color)
         show_or_hide(self.source, source)
         show_or_hide(self.warning, "\n".join(warnings))
 
@@ -452,7 +463,7 @@ class FileCard:
             self.info.configure(text="")
         else:
             self.view.show_text("Choose an artwork for the video and the "
-                                "thumbnail.")
+                                "thumbnail.", theme.WARNING)
             self.info.configure(text="")
 
         self.window.refresh()
@@ -495,7 +506,9 @@ class FileCard:
                 problem = str(error)
 
         if problem:
-            self.view.show_text(f"No preview available\n\n{problem}")
+            self.view.show_text(
+                f"No preview available\n\n{problem}", theme.WARNING
+            )
 
         info = preview.info
 
@@ -805,6 +818,7 @@ class AppWindow(ctk.CTk):
         self.shorts_button = theme.secondary_button(
             footer, "Choose shorts.txt", self.choose_shorts_file
         )
+        self.shorts_button.configure(text_color=theme.WARNING)
         self.shorts_button.grid(row=0, column=1)
         self.shorts_button.grid_remove()
 
@@ -976,14 +990,18 @@ class AppWindow(ctk.CTk):
 
         # From top to bottom, the footer shows the first one
         problems = (
-            beat_error,
-            None if self.artwork_card.path else "Choose an artwork.",
-            bars_error,
-            None if self.shorts_file else SHORTS_MISSING,
+            (beat_error, theme.ERROR),
+            (None if self.artwork_card.path else "Choose an artwork.",
+             theme.WARNING),
+            (bars_error, theme.ERROR),
+            (None if self.shorts_file else SHORTS_MISSING, theme.WARNING),
         )
-        self.problem = next((text for text in problems if text), None)
+        self.problem, color = next(
+            (problem for problem in problems if problem[0]),
+            (None, theme.SUCCESS),
+        )
 
-        self.set_status(self.problem or "Ready.", theme.MUTED)
+        self.set_status(self.problem or "Ready.", color)
         self.update_create_button()
 
     def set_status(self, text: str, color: str) -> None:

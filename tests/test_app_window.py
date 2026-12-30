@@ -113,6 +113,20 @@ class AppWindowTest(unittest.TestCase):
         self.window.short_card.end_var.set("9")
         self.assert_ready()
 
+    def test_status_colors(self):
+        theme = app_window.theme
+
+        for changes, end_bar, color in (
+            ({}, "9", theme.SUCCESS),
+            ({"images": []}, "9", theme.WARNING),       # something is missing
+            ({"shorts_file": None}, "9", theme.WARNING),
+            ({}, "999", theme.ERROR),                   # something is wrong
+        ):
+            with self.subTest(changes=changes, end_bar=end_bar):
+                self.window.show_beat(make_beat(**changes))
+                self.window.short_card.end_var.set(end_bar)
+                self.assertEqual(self.window.status.cget("text_color"), color)
+
     def test_no_recording(self):
         self.window.show_beat(make_beat(videos=[]))
         self.assert_ready()

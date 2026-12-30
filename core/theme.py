@@ -17,7 +17,8 @@ ACCENT_HOVER = "#FF9C66"
 ACCENT_DARK = "#3D2A20"     # behind the selected part of the waveform
 ON_ACCENT = "#1A120C"       # text on ACCENT
 
-# Status colors, always together with a text
+# Status colors, always together with a text:
+# something is wrong / the user has to do or check something / all good
 ERROR = "#FF7373"
 WARNING = "#F2B84B"
 SUCCESS = "#4CC38A"

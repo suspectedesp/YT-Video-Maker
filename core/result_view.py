@@ -38,7 +38,7 @@ class ResultView(ctk.CTkFrame):
         self.add_file_card()
 
         for title, text in result_notes(result):
-            self.add_text_card(title, text)
+            self.add_text_card(title, text, theme.WARNING)
 
         if SHOW_TIMING:
             self.add_text_card("Time per step", result.timer.summary())
@@ -56,7 +56,8 @@ class ResultView(ctk.CTkFrame):
         card.columnconfigure(1, weight=1)
 
         make_label(
-            card, "Everything has been created", theme.SIZE_TITLE, bold=True
+            card, "Everything has been created", theme.SIZE_TITLE, bold=True,
+            color=theme.SUCCESS,
         ).grid(row=0, column=0, columnspan=3, sticky="ew", padx=theme.SPACE_L,
                pady=(theme.SPACE_M, theme.SPACE_S))
 

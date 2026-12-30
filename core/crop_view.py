@@ -72,6 +72,7 @@ class PictureView(tk.Canvas):
 
         self.photo = None
         self.text = ""
+        self.text_color = theme.MUTED
 
         self.bind("<Configure>", lambda event: self.redraw())
         self.update_height()
@@ -95,9 +96,10 @@ class PictureView(tk.Canvas):
 
         return width, round(PICTURE_HEIGHT * self.scaling())
 
-    def show_text(self, text: str) -> None:
+    def show_text(self, text: str, color: str = theme.MUTED) -> None:
         self.photo = None
         self.text = text
+        self.text_color = color
         self.redraw()
 
     def show_photo(self, photo: tk.PhotoImage) -> None:
@@ -124,7 +126,7 @@ class PictureView(tk.Canvas):
 
         self.create_text(
             self.winfo_width() / 2, self.winfo_height() / 2,
-            text=self.text, fill=theme.MUTED, justify="center",
+            text=self.text, fill=self.text_color, justify="center",
             width=max(1, self.winfo_width() - 2 * margin),
             # Negative = pixels, like the scaled fonts of customtkinter
             font=(theme.font().actual("family"),
@@ -183,9 +185,9 @@ class CropView(ctk.CTkFrame):
     def preview_size(self) -> Tuple[int, int]:
         return self.picture.preview_size()
 
-    def show_text(self, text: str) -> None:
+    def show_text(self, text: str, color: str = theme.MUTED) -> None:
         """Without a preview. The slider is off until set_source."""
-        self.picture.show_text(text)
+        self.picture.show_text(text, color)
         self.source_size = None
         self.set_enabled(False)
 
