@@ -1,5 +1,3 @@
-import contextlib
-import io
 import os
 import tempfile
 import unittest
@@ -77,35 +75,18 @@ class FindFfmpegTest(FolderTest):
         self.assertEqual(self.find(in_path=("ffmpeg",)), (None, None))
 
 
-class FindShortsFileTest(FolderTest):
+class LocateShortsFileTest(FolderTest):
 
     module = beat_info
-
-    def find(self, selected=""):
-        with mock.patch(
-            "tkinter.filedialog.askopenfilename", return_value=selected
-        ) as dialog, contextlib.redirect_stdout(io.StringIO()):
-            try:
-                return beat_info.find_shorts_file(self.beats)
-            finally:
-                self.dialog_shown = dialog.called
 
     def test_order_is_root_core_beat_folder(self):
         for folder in (self.beats, self.core, self.root):
             expected, = self.create(folder, "shorts.txt")
+            self.assertEqual(beat_info.locate_shorts_file(self.beats), expected)
 
-            self.assertEqual(self.find(), expected)
-            self.assertFalse(self.dialog_shown)
-
-    def test_dialog_is_the_last_resort(self):
-        expected, = self.create(self.beats, "other.txt")
-
-        self.assertEqual(self.find(selected=expected), expected)
-        self.assertTrue(self.dialog_shown)
-
-    def test_cancelled_dialog(self):
-        with self.assertRaises(FileNotFoundError):
-            self.find()
+    def test_nothing_found(self):
+        self.create(self.beats, "other.txt")
+        self.assertIsNone(beat_info.locate_shorts_file(self.beats))
 
 
 if __name__ == "__main__":

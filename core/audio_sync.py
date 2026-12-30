@@ -22,7 +22,7 @@ from .config import (
     SYNC_SAMPLE_RATE,
     SYNC_SILENCE_RMS,
 )
-from .ffmpeg_tools import decode_audio
+from .ffmpeg_tools import NO_WINDOW, decode_audio
 
 # How far the video start/end may lie outside the MKV (seconds)
 COVER_TOLERANCE = 0.05
@@ -38,7 +38,9 @@ def has_audio_stream(ffprobe: str, media_file: str) -> bool:
         media_file,
     ]
 
-    result = subprocess.run(command, capture_output=True, text=True)
+    result = subprocess.run(
+        command, capture_output=True, text=True, creationflags=NO_WINDOW,
+    )
 
     return result.returncode == 0 and bool(result.stdout.strip())
 

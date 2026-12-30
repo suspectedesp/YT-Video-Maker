@@ -17,14 +17,15 @@ You give it a finished beat, the artwork and optionally a screen recording with 
 - Aligns the recording with the beat automatically when the beat is audible in it.
 - Reads BPM and key from the file tags, or estimates them from the audio, if they are not in the file name.
 - Builds the YouTube description from a template.
-- Asks for everything up front, then runs without further input and opens the output folder when it is done.
+- Shows everything in one window: previews, a waveform to select the bars, and the progress. Rendering then runs without further input and can be cancelled. The output folder opens when it is done.
 
 ## Requirements
 
 - Windows, Linux or macOS
 - FFmpeg and FFprobe
 - Python 3.8 or newer with Tkinter (included in the python.org installer; Debian/Ubuntu: `sudo apt install python3-tk`)
-- numpy, only needed for the automatic alignment and the BPM/key estimation. The setup script installs it.
+- CustomTkinter 6 for the window. The setup script installs it.
+- numpy, only needed for the automatic alignment, the BPM/key estimation and the waveform. The setup script installs it.
 
 ## Setup
 
@@ -41,9 +42,13 @@ You give it a finished beat, the artwork and optionally a screen recording with 
 
    Or place `ffmpeg` and `ffprobe` (on Windows `ffmpeg.exe` and `ffprobe.exe`) next to `main.py`. That copy is used before the one in your `PATH`.
 
-3. Create a `shorts.txt`. It is the template for the description (see [Description template](#description-template)). The program looks for it next to `main.py` first, then in `core/`, then in the folder of the beat. If it is in none of them, the program asks you to select it.
+3. Create a `shorts.txt`. It is the template for the description (see [Description template](#description-template)). The program looks for it next to `main.py` first, then in `core/`, then in the folder of the beat. If it is in none of them, but the beat folder has other text files, the program shows them and asks which one is your `shorts.txt`. You can also select any other file in the window.
 
    To use a different `shorts.txt` per beat, keep it only in the beat folders.
+
+### After an update
+
+Run `setup.bat` or `./setup.sh` again. New versions may need additional packages.
 
 ### Manual setup
 
@@ -57,13 +62,15 @@ pip install -r requirements.txt
 
 Start the program with `run.bat` (Windows) or `./run.sh` (Linux/macOS).
 
-1. Select the beat. BPM and key are read from the file name, the file tags or estimated (see below).
-2. Confirm the artwork that was found in the beat folder, or select it yourself.
-3. Do the same for the recording for the Short. Choose "No video" or cancel the file selection to skip the Short video.
-4. Enter the start and end bar. If you selected a recording, adjust the crop with the slider.
-5. Wait. The output folder opens when everything is finished.
+`run.bat` starts the program without a console window. Its output goes to `logs/log_<date>.txt` instead, one file per day. If something goes wrong, look there first. To see the output directly, run `.venv\Scripts\python main.py` in a terminal.
 
-Cancelling any other dialog stops the run, and the program tells you why.
+1. Choose the beat (`Ctrl+O`, on macOS `Cmd+O`). BPM and key are read from the file name, the file tags or estimated (see below). You can correct them in the window.
+2. First tab: check the recording for the Short. The best match from the beat folder is already selected, the menu offers the others, "No video" (skips the Short video) and "Choose file…". Drag the frame in the large preview, or use the slider, to choose what the Short shows. Then press "Next".
+3. Second tab: check BPM, key and the artwork.
+4. Select the bars of the Short: drag the edges or the middle of the selection in the waveform (hold `Shift` for quarter bars), or type the start and end bar.
+5. Press "Create". `Enter` presses "Next" and "Create" as well. If the button is inactive, the text next to it tells you what is missing.
+
+The window shows the progress of every step. "Cancel" stops the rendering and brings you back to your inputs, files that were already finished stay in the output folder. At the end you can open the files, copy the description or start with the next beat.
 
 ### File names
 
@@ -77,7 +84,7 @@ MyBeat 140bpm Fmin.mp3
 
 Everything before the BPM and key becomes the beat name, so `Dark Trap 140 Fmin.mp3` produces a beat called "Dark Trap".
 
-If the BPM and key are missing, they are read from the file tags (FL Studio, for example, stores the BPM in its MP3s). Values that are not in the tags are estimated from the audio. A window shows where each value comes from and lets you correct it. The whole file name then becomes the beat name. Please check estimated values, especially the key: the tempo can be off by a factor of 2 (70 instead of 140), and a minor key can be mixed up with its relative major.
+If the BPM and key are missing, they are read from the file tags (FL Studio, for example, stores the BPM in its MP3s). Values that are not in the tags are estimated from the audio. The window shows where each value comes from and lets you correct it. The whole file name then becomes the beat name. Please check estimated values, especially the key: the tempo can be off by a factor of 2 (70 instead of 140), and a minor key can be mixed up with its relative major.
 
 ### Bars
 
@@ -164,28 +171,41 @@ All settings live in `core/config.py` and are commented there. The ones you are 
 ## Project structure
 
 ```
-main.py                  Entry point and overall flow
+main.py                  Entry point
 analyze_beats.py         Starts the BPM/key analysis for many beats
 setup.bat, setup.sh      One-step setup
 run.bat, run.sh          Start the program
 core/
   config.py              All settings
-  file_finder.py         Finds artwork and video, confirmation window
-  settings_dialog.py     Bar input and crop preview window
-  auto_beat_info.py      BPM/key estimation window
+  app_window.py          Main window
+  crop_view.py           Preview and crop selection
+  waveform_view.py       Waveform with the bar selection
+  progress_view.py       Progress page
+  result_view.py         Page with the created files
+  shorts_dialog.py       Asks which text file is the shorts.txt
+  theme.py               Colors, fonts and basic widgets
+  window_state.py        Remembers the window size
+  background.py          Background threads for the window
+  beat_loader.py         Loads everything about a beat
+  render_job.py          Creates all files, step by step
+  bar_range.py           Checks and converts the bars
+  waveform.py            Waveform calculations
+  file_finder.py         Finds artwork and video
+  auto_beat_info.py      BPM and key from tags or audio
   audio_tags.py          BPM and key from the file tags
   key_names.py           Names of notes and keys
   beat_info.py           File name parsing and description template
   media_creator.py       Thumbnail, full video, Short audio and Short video
   audio_sync.py          Audio alignment of recording and beat
   synced_short.py        Aligned Short and its alternatives
-  summary.py             Final summary
+  summary.py             Created files and final summary
   beat_analysis.py       BPM and key estimation
   analyze_beats.py       Analysis of many beats
   calibration.py         Finds the best analysis settings
   ffmpeg_tools.py        Finding and running FFmpeg
   time_utils.py          Time and bar conversion
-  ui_utils.py            Window helpers
+  log_file.py            Log file for a start without a console
+  ui_utils.py            Opens files and folders
 tests/                   Run with: python -m unittest discover -s tests -v
 ```
 
