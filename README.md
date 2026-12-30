@@ -187,7 +187,7 @@ core/
   window_state.py        Remembers the window size
   background.py          Background threads for the window
   beat_loader.py         Loads everything about a beat
-  render_job.py          Creates all files, step by step
+  render_job.py          Creates all files, independent steps in parallel
   bar_range.py           Checks and converts the bars
   waveform.py            Waveform calculations
   file_finder.py         Finds artwork and video

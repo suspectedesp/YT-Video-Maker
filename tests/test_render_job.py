@@ -2,6 +2,8 @@ import contextlib
 import io
 import os
 import tempfile
+import threading
+import time
 import unittest
 from unittest import mock
 
@@ -62,10 +64,14 @@ class RenderJobTest(unittest.TestCase):
         self.assertEqual(plan_steps(False), expected)
 
         self.render(mkv_file="")
-        self.assertEqual(
-            self.steps,
-            [(step, state, "") for step in expected
-             for state in ("running", "done")],
+        self.assertEqual(self.steps[:5], [
+            ("description", "running", ""), ("description", "done", ""),
+            ("thumbnail", "running", ""), ("video", "running", ""),
+            ("short_audio", "running", ""),
+        ])
+        # These run at the same time, so they can end in any order
+        self.assertCountEqual(
+            self.steps[5:], [(step, "done", "") for step in expected[1:]]
         )
 
     def test_failed_step_has_the_old_title(self):
@@ -76,7 +82,96 @@ class RenderJobTest(unittest.TestCase):
 
         self.assertEqual(caught.exception.title, "Thumbnail Error")
         self.assertEqual(caught.exception.message, "boom")
-        self.media.create_normal_video.assert_not_called()
+        self.media.create_short_from_mkv.assert_not_called()
+
+    def test_independent_steps_run_at_the_same_time(self):
+        # Every step waits until all three have started
+        barrier = threading.Barrier(3, timeout=2)
+
+        for name in ("create_thumbnail", "create_normal_video",
+                     "create_short_mp3"):
+            getattr(self.media, name).side_effect = (
+                lambda *args: barrier.wait() and None
+            )
+
+        self.render(mkv_file="")
+
+    def run_until_stopped(self, *args):
+        """Stands for a long encode, the control is the last argument."""
+        deadline = time.monotonic() + 2
+
+        while time.monotonic() < deadline:
+            args[-1].check()
+            time.sleep(0.005)
+
+        raise AssertionError("was not stopped")
+
+    def test_failed_step_stops_the_others(self):
+        control = RunControl()
+        self.media.create_thumbnail.side_effect = RuntimeError("boom")
+        self.media.create_normal_video.side_effect = self.run_until_stopped
+
+        with self.assertRaises(RenderError) as caught:
+            self.render(control=control)
+
+        self.assertEqual(caught.exception.title, "Thumbnail Error")
+        self.assertFalse(control.cancelled.is_set())  # not by the user
+
+        # The window marks the step that is still running as failed
+        last = {step: state for step, state, _ in self.steps}
+        self.assertEqual(
+            [step for step, state in last.items() if state == "running"],
+            ["thumbnail"],
+        )
+        self.assertEqual(last["video"], "skipped")
+
+    def test_second_failure_is_shown_at_its_own_step(self):
+        barrier = threading.Barrier(2, timeout=2)
+
+        def fail(*args):
+            barrier.wait()
+            raise RuntimeError("disk full")
+
+        self.media.create_normal_video.side_effect = fail
+        self.media.create_short_mp3.side_effect = fail
+
+        with self.assertRaises(RenderError) as caught:
+            self.render()
+
+        last = {step: (state, detail) for step, state, detail in self.steps}
+        both = {"Normal Video Error": "video", "Short MP3 Error": "short_audio"}
+        raised = both.pop(caught.exception.title)
+
+        self.assertEqual(last[raised], ("running", ""))
+        self.assertEqual(last[both.popitem()[1]], ("failed", "disk full"))
+
+    def test_user_can_cancel_the_parallel_steps(self):
+        control = RunControl()
+
+        def cancel(*args):
+            control.cancelled.set()
+
+        self.media.create_thumbnail.side_effect = cancel
+        self.media.create_normal_video.side_effect = self.run_until_stopped
+        self.media.create_short_mp3.side_effect = self.run_until_stopped
+
+        with self.assertRaises(RenderCancelled):
+            self.render(control=control)
+
+        self.media.create_short_from_mkv.assert_not_called()
+
+    def test_only_the_video_moves_the_progress_bar(self):
+        seen = []
+        self.media.create_normal_video.side_effect = (
+            lambda *args: args[-1].on_progress(0.25)
+        )
+        self.media.create_short_mp3.side_effect = (
+            lambda *args: args[-1].on_progress(0.75)
+        )
+
+        self.render(mkv_file="", control=RunControl(on_progress=seen.append))
+
+        self.assertEqual(seen, [0.25])
 
     def test_output_folder_cannot_be_created(self):
         with open(os.path.join(self.folder, "Beat"), "w"):

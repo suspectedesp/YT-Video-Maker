@@ -30,15 +30,20 @@ class RunControl:
     """Lets another thread follow and cancel a running FFmpeg command.
 
     on_progress is called with 0.0 to 1.0, in the thread that runs FFmpeg.
+    A cancelled parent cancels this control as well, but not the reverse.
     """
 
     on_progress: Callable[[float], None] = lambda fraction: None
     cancelled: threading.Event = field(default_factory=threading.Event)
+    parent: Optional["RunControl"] = None
 
     def check(self) -> None:
-        """Raise RenderCancelled if the user has cancelled."""
+        """Raise RenderCancelled if this control or its parent is cancelled."""
         if self.cancelled.is_set():
             raise RenderCancelled()
+
+        if self.parent is not None:
+            self.parent.check()
 
 
 def find_ffmpeg() -> Tuple[Optional[str], Optional[str]]:
