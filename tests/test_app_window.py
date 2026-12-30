@@ -116,6 +116,18 @@ class AppWindowTest(unittest.TestCase):
         self.window.short_card.end_var.set("9")
         self.assert_ready()
 
+    def test_long_short_is_only_a_warning(self):
+        card = self.window.short_card
+        self.window.show_beat(make_beat(duration=400.0))
+        self.assertFalse(card.warning.grid_info())
+
+        card.end_var.set("120")
+        self.assertTrue(card.warning.grid_info())
+        self.assert_ready()
+
+        card.end_var.set("999")
+        self.assertFalse(card.warning.grid_info())
+
     def test_status_colors(self):
         theme = app_window.theme
 

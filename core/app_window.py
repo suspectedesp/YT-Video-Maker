@@ -19,7 +19,13 @@ from .auto_beat_info import (
     resolve_values,
 )
 from .background import BackgroundRunner
-from .bar_range import default_end_bar, describe_bars, fmt, read_bars
+from .bar_range import (
+    default_end_bar,
+    describe_bars,
+    fmt,
+    length_warning,
+    read_bars,
+)
 from .beat_loader import BeatData, load_beat
 from .config import (
     AUDIO_EXTENSIONS,
@@ -633,7 +639,13 @@ class ShortCard:
         self.result.grid(row=2, column=0, sticky="ew", padx=padx,
                          pady=(theme.SPACE_S, theme.SPACE_M))
 
-        wrap_labels(self.frame, (self.result,))
+        # Only visible if the Short is too long
+        self.warning = make_label(self.frame, color=theme.WARNING)
+        self.warning.grid(row=3, column=0, sticky="ew", padx=padx,
+                          pady=(0, theme.SPACE_M))
+        self.warning.grid_remove()
+
+        wrap_labels(self.frame, (self.result, self.warning))
 
         self.start_var.trace_add("write", self.field_changed)
         self.end_var.trace_add("write", self.field_changed)
@@ -653,6 +665,7 @@ class ShortCard:
     def show_state(self, bars: Optional[Dict[str, float]],
                    error: Optional[str]) -> None:
         self.waveform.set_range(bars)
+        show_or_hide(self.warning, length_warning(bars) if bars else None)
 
         if bars is not None:
             self.result.configure(text=describe_bars(bars), text_color=theme.TEXT)

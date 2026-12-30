@@ -1,9 +1,9 @@
 """Check the entered bars and convert them to seconds (no window needed)."""
 
 import math
-from typing import Dict
+from typing import Dict, Optional
 
-from .config import LEAD_IN_BARS, LEAD_OUT_BARS
+from .config import LEAD_IN_BARS, LEAD_OUT_BARS, SHORTS_MAX_SECONDS
 from .time_utils import bar_to_seconds, format_time, seconds_to_bar
 
 # Tolerance in case rounding pushes the end bar slightly past the end of the beat
@@ -99,6 +99,18 @@ def read_bars(start_text: str, end_text: str, bpm: float,
         "start_time": start_time,
         "end_time": end_time,
     }
+
+
+def length_warning(bars: Dict[str, float]) -> Optional[str]:
+    """Text if YouTube would not accept the cut as a Short, otherwise None."""
+    # Rounded, so that exactly the limit never counts as too long
+    if round(bars["end_time"] - bars["start_time"], 3) <= SHORTS_MAX_SECONDS:
+        return None
+
+    return (
+        f"Longer than {SHORTS_MAX_SECONDS / 60:g} minutes: "
+        "YouTube will not treat this video as a Short."
+    )
 
 
 def describe_bars(bars: Dict[str, float]) -> str:

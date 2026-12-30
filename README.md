@@ -91,6 +91,8 @@ If the BPM and key are missing, they are read from the file tags (FL Studio, for
 
 Bar 1 starts at 0:00 of the beat, and the time signature defaults to 4/4. The cut runs from the start of the start bar to the start of the end bar, so bar 9 to 17 is 8 bars.
 
+YouTube accepts Shorts up to 3 minutes. The window warns you if your selection is longer, but you can still create it.
+
 If your beat has silence before the first bar, set `BAR_OFFSET_SECONDS` in `core/config.py`.
 
 ## Output
