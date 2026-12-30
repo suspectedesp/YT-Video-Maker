@@ -126,6 +126,11 @@ class AppWindowTest(unittest.TestCase):
         self.window.show_beat(make_beat(shorts_file=None))
         self.assert_blocked("shorts.txt")
 
+        # Next to "Create", so nobody has to scroll to find it
+        button = self.window.shorts_button
+        self.assertTrue(button.grid_info())
+        self.assertIs(button.master, self.window.create_button.master)
+
         with mock.patch.object(
             app_window.filedialog, "askopenfilename", return_value="my.txt"
         ):
@@ -133,6 +138,7 @@ class AppWindowTest(unittest.TestCase):
 
         self.assert_ready()
         self.assertEqual(self.window.collect().shorts_file, "my.txt")
+        self.assertFalse(button.grid_info())
 
     def test_bpm_change_updates_the_bars(self):
         self.window.show_beat(make_beat())

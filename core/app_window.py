@@ -77,7 +77,7 @@ CANCELLED = (
     "Cancelled. Files that were already finished stay in the output folder."
 )
 
-SHORTS_MISSING = "Choose a shorts.txt, it is the template for the description."
+SHORTS_MISSING = "shorts.txt is missing, it is the template for the description."
 
 
 # ============================================================
@@ -783,33 +783,12 @@ class AppWindow(ctk.CTk):
             row=2, column=0, columnspan=2, sticky="ew", padx=side, pady=gap,
         )
 
-        self.template_card = self.build_template_card(content)
-        self.template_card.grid(
-            row=3, column=0, columnspan=2, sticky="ew", padx=side,
-            pady=(0, gap),
-        )
-
         self.build_footer(page)
 
         return page
 
-    def build_template_card(self, parent) -> ctk.CTkFrame:
-        card = theme.card(parent)
-        card.columnconfigure(0, weight=1)
-
-        make_label(
-            card, "Description template missing", color=theme.WARNING
-        ).grid(row=0, column=0, sticky="ew", padx=theme.SPACE_L,
-               pady=theme.SPACE_M)
-
-        theme.secondary_button(
-            card, "Choose file", self.choose_shorts_file
-        ).grid(row=0, column=1, padx=theme.SPACE_L, pady=theme.SPACE_M)
-
-        return card
-
     def build_footer(self, page) -> None:
-        """Outside of the scrolling area, so "Create" is always visible."""
+        """Outside of the scrolling area, so the buttons are always visible."""
         footer = ctk.CTkFrame(page, fg_color=theme.SURFACE, corner_radius=0)
         footer.grid(row=1, column=0, sticky="ew")
         footer.columnconfigure(0, weight=1)
@@ -819,10 +798,17 @@ class AppWindow(ctk.CTk):
                          pady=theme.SPACE_M)
 
         self.create_button = theme.primary_button(footer, "Create", self.create)
-        self.create_button.grid(row=0, column=1, padx=theme.SPACE_L,
+        self.create_button.grid(row=0, column=2, padx=theme.SPACE_L,
                                 pady=theme.SPACE_M)
 
-        wrap_labels(footer, (self.status,), reserved=220)
+        # Only visible while there is no shorts.txt, see refresh()
+        self.shorts_button = theme.secondary_button(
+            footer, "Choose shorts.txt", self.choose_shorts_file
+        )
+        self.shorts_button.grid(row=0, column=1)
+        self.shorts_button.grid_remove()
+
+        wrap_labels(footer, (self.status,), reserved=380)
 
     def show_page(self, name: str) -> None:
         self.page = name
@@ -984,9 +970,9 @@ class AppWindow(ctk.CTk):
         self.short_card.show_state(self.bars, bars_error)
 
         if self.shorts_file:
-            self.template_card.grid_remove()
+            self.shorts_button.grid_remove()
         else:
-            self.template_card.grid()
+            self.shorts_button.grid()
 
         # From top to bottom, the footer shows the first one
         problems = (
