@@ -5,8 +5,9 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
+from . import config
 from .beat_info import create_youtube_file
-from .config import ALWAYS_CREATE_FULL_SHORT
+from .config import SYNC_MAX_VARIANTS
 from .ffmpeg_tools import RenderCancelled, RunControl, get_media_duration
 from .media_creator import (
     create_normal_video,
@@ -15,7 +16,7 @@ from .media_creator import (
     create_thumbnail,
 )
 from .summary import RenderResult
-from .synced_short import SyncResult, try_synced_short
+from .synced_short import SyncResult, alt_path, try_synced_short
 from .time_utils import StepTimer
 
 STEP_LABELS = {
@@ -256,15 +257,15 @@ def render(ffmpeg: str, ffprobe: str, inputs: Inputs,
 
     # --- Full-length Short without audio ---------------------
     # Only needed if the alignment didn't work (manual alignment in
-    # DaVinci), or if ALWAYS_CREATE_FULL_SHORT is on in config.py.
+    # DaVinci), or if ALWAYS_CREATE_FULL_SHORT is on.
 
     has_short_video = False
 
     if mkv_file:
-        if sync.files and not ALWAYS_CREATE_FULL_SHORT:
+        if sync.files and not config.ALWAYS_CREATE_FULL_SHORT:
             print(
                 "\nFull-length Short without audio skipped: the aligned "
-                "Short replaces it (ALWAYS_CREATE_FULL_SHORT in config.py)."
+                "Short replaces it (can be changed in the settings)."
             )
             on_step(
                 "short_video", "skipped", "Not needed, the aligned Short replaces it"
@@ -281,6 +282,23 @@ def render(ffmpeg: str, ffprobe: str, inputs: Inputs,
 
             has_short_video = True
 
+    # --- Shorts of an earlier run ----------------------------
+    # They are not deleted, but the summary mentions them.
+
+    created = [path for path, _, _ in sync.files]
+
+    if has_short_video:
+        created.append(short_video_output)
+
+    possible = [short_video_output, synced_output] + [
+        alt_path(synced_output, number)
+        for number in range(1, SYNC_MAX_VARIANTS)
+    ]
+    old_files = [
+        path for path in possible
+        if path not in created and os.path.isfile(path)
+    ]
+
     return RenderResult(
         output_folder=output_folder,
         normal_video=normal_output,
@@ -292,4 +310,5 @@ def render(ffmpeg: str, ffprobe: str, inputs: Inputs,
         settings=settings,
         sync=sync,
         timer=timer,
+        old_files=old_files,
     )

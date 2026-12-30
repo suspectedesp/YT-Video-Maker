@@ -1,4 +1,8 @@
-"""Central settings for the Type Beat Video Maker."""
+"""Central settings for the Type Beat Video Maker.
+
+These are the defaults. The settings that can be changed in the window are
+saved in user_settings.json, and a value from there wins over this file.
+"""
 
 import os
 
@@ -249,10 +253,13 @@ LOW_KEY_CONFIDENCE = 0.05
 # YOUTUBE_MAX_DESCRIPTION: max. characters in the description
 # YOUTUBE_MAX_HASHTAGS:    with more hashtags than this, YouTube ignores
 #                          all of them
+# SHORTS_MAX_SECONDS:      longer videos are not treated as Shorts (warning
+#                          in the bar selection)
 # ------------------------------------------------------------
 
 YOUTUBE_MAX_DESCRIPTION = 5000
 YOUTUBE_MAX_HASHTAGS = 60
+SHORTS_MAX_SECONDS = 180
 
 # ------------------------------------------------------------
 # YouTube description
@@ -274,11 +281,6 @@ YOUTUBE_MAX_HASHTAGS = 60
 # """
 # ------------------------------------------------------------
 
-BEFORE_TIMESTAMPS = """
-Example text before timestamps
-yea
-"""
+BEFORE_TIMESTAMPS = ""
 
-AFTER_TIMESTAMPS = """
-Example text after timestamps
-"""
+AFTER_TIMESTAMPS = ""

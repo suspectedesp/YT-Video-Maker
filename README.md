@@ -80,6 +80,7 @@ The beat is read from the file name. These formats work:
 MyBeat 140 Fmin.mp3
 MyBeat Fmin 140.mp3
 MyBeat 140bpm Fmin.mp3
+MyBeat Fmin 140 bpm.mp3
 ```
 
 Everything before the BPM and key becomes the beat name, so `Dark Trap 140 Fmin.mp3` produces a beat called "Dark Trap".
@@ -89,6 +90,8 @@ If the BPM and key are missing, they are read from the file tags (FL Studio, for
 ### Bars
 
 Bar 1 starts at 0:00 of the beat, and the time signature defaults to 4/4. The cut runs from the start of the start bar to the start of the end bar, so bar 9 to 17 is 8 bars.
+
+YouTube accepts Shorts up to 3 minutes. The window warns you if your selection is longer, but you can still create it.
 
 If your beat has silence before the first bar, set `BAR_OFFSET_SECONDS` in `core/config.py`.
 
@@ -106,6 +109,8 @@ Everything is written to a folder named after the beat, next to the beat file.
 | `<name>_SHORT_VIDEO_SYNCED_ALT1.mp4`, `_ALT2` | Alternative cuts, see below |
 | `YOUTUBE.txt` | The finished description |
 
+Videos and the Short MP3 are only replaced when the new version is complete. Shorts of an earlier run that were not replaced stay in the folder, and the program lists them at the end.
+
 If the alignment works, the synced Short is finished and replaces the plain one, which saves a whole video encode. Otherwise you get the plain Short without audio, to combine with the Short MP3 in your editor. Set `ALWAYS_CREATE_FULL_SHORT = True` to always get both.
 
 ### Automatic alignment
@@ -113,6 +118,8 @@ If the alignment works, the synced Short is finished and replaces the plain one,
 If the recording contains the beat, the program compares both audio tracks and finds where the recording sits inside the beat. It then cuts the video to your bars and attaches the clean audio from the beat file.
 
 It falls back to the manual workflow, and tells you why, if the recording has no audio, the audio is silent, the beat cannot be recognized, the recording does not cover the selected bars, or numpy is not installed.
+
+The recording may start before the beat or run past its end, as long as at least half of it (or of the beat, if that is shorter) overlaps.
 
 Loop-based beats repeat, so the same audio fits at several positions. The program then renders its best guess plus up to two alternatives (`_ALT1`, `_ALT2`) and lists them in the summary. By default it assumes the recording starts at your start bar. If you usually record from bar 1 instead, set `SYNC_ASSUME_RECORDING_STARTS = "beat"`.
 
@@ -142,7 +149,7 @@ BEFORE_TIMESTAMPS
 AFTER_TIMESTAMPS
 ```
 
-`BEFORE_TIMESTAMPS` and `AFTER_TIMESTAMPS` are set in `core/config.py`, empty parts are skipped. The word `BEATNAME` is replaced with the beat name in all three parts.
+You can enter `BEFORE_TIMESTAMPS` and `AFTER_TIMESTAMPS` in the window ("Settings") or in `core/config.py`. Both are empty by default, and empty parts are skipped. The word `BEATNAME` is replaced with the beat name in all three parts.
 
 ```python
 BEFORE_TIMESTAMPS = """
@@ -153,7 +160,9 @@ Credit: prod. by YourName
 
 ## Configuration
 
-All settings live in `core/config.py` and are commented there. The ones you are most likely to change:
+The button "Settings", on the start page and next to the tabs, changes the most common settings for all beats: the description text, `LEAD_IN_BARS`, `LEAD_OUT_BARS`, `SYNC_ASSUME_RECORDING_STARTS`, `ALWAYS_CREATE_FULL_SHORT` and `THUMBNAIL_MODE`. They apply immediately and are saved in `user_settings.json`. A value from there wins over `core/config.py`.
+
+All settings and their defaults are in `core/config.py` and are commented there. The ones you are most likely to change:
 
 | Setting | Default | Description |
 | --- | --- | --- |
@@ -176,12 +185,15 @@ analyze_beats.py         Starts the BPM/key analysis for many beats
 setup.bat, setup.sh      One-step setup
 run.bat, run.sh          Start the program
 core/
-  config.py              All settings
+  config.py              All settings and their defaults
   app_window.py          Main window
   crop_view.py           Preview and crop selection
   waveform_view.py       Waveform with the bar selection
   progress_view.py       Progress page
   result_view.py         Page with the created files
+  popup.py               Base for the popups
+  settings_dialog.py     Settings in the window
+  user_settings.py       Loads and saves these settings
   shorts_dialog.py       Asks which text file is the shorts.txt
   theme.py               Colors, fonts and basic widgets
   window_state.py        Remembers the window size

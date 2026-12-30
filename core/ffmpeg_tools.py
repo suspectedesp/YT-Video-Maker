@@ -93,9 +93,10 @@ def run_command(command: List[str], duration: Optional[float] = None,
     """Run an FFmpeg command and raise an error if it fails.
 
     With control, the progress is reported and the command can be cancelled
-    (RenderCancelled). The output file must be the last argument: it is
-    deleted after a cancellation. duration is the length of the output in
-    seconds, without it only the end is reported.
+    (RenderCancelled). The output file must be the last argument: FFmpeg
+    writes to a temporary file next to it, which only replaces it when
+    everything worked. duration is the length of the output in seconds,
+    without it only the end is reported.
     """
     if control is not None:
         control.check()
@@ -114,9 +115,13 @@ def run_command(command: List[str], duration: Optional[float] = None,
 
 def run_with_control(command: List[str], duration: Optional[float],
                      control: RunControl) -> None:
+    output_file = command[-1]
+    base, extension = os.path.splitext(output_file)
+    part_file = f"{base}.part{extension}"  # FFmpeg needs the extension
+
     command = [
         command[0], "-progress", "pipe:1", "-nostats", "-v", "error",
-    ] + command[1:]
+    ] + command[1:-1] + [part_file]
 
     # The errors go to a file: FFmpeg would block on a second pipe that
     # nobody empties.
@@ -138,20 +143,27 @@ def run_with_control(command: List[str], duration: Optional[float],
 
             process.wait()
 
-        except BaseException as error:
+        except BaseException:
             process.kill()
             process.wait()  # Windows cannot delete a file that is still open
-
-            if isinstance(error, RenderCancelled):
-                remove_file(command[-1])
-
+            remove_file(part_file)
             raise
 
         finally:
             process.stdout.close()
 
         if process.returncode != 0:
+            remove_file(part_file)
             raise RuntimeError(last_line(errors) or "FFmpeg returned an error.")
+
+    try:
+        os.replace(part_file, output_file)
+    except OSError as error:
+        remove_file(part_file)
+        raise RuntimeError(
+            f"Could not replace {os.path.basename(output_file)}. "
+            "Is it open in another program?"
+        ) from error
 
     control.on_progress(1.0)
 
@@ -303,13 +315,18 @@ def extract_frame(ffmpeg: str, video_file: str, seconds: float,
 
 
 def get_video_resolution(ffprobe: str, video_file: str) -> Tuple[int, int]:
-    """Resolution (width, height) of the first video stream."""
+    """Resolution (width, height) of the first video stream, as displayed.
+
+    Phones store upright videos sideways, with a rotation that FFmpeg applies
+    before all filters.
+    """
     command = [
         ffprobe,
         "-v", "error",
         "-select_streams", "v:0",
-        "-show_entries", "stream=width,height",
-        "-of", "csv=s=x:p=0",
+        "-show_entries",
+        "stream=width,height:stream_side_data=rotation:stream_tags=rotate",
+        "-of", "json",
         video_file,
     ]
 
@@ -321,9 +338,18 @@ def get_video_resolution(ffprobe: str, video_file: str) -> Tuple[int, int]:
         raise RuntimeError("Could not read video resolution.")
 
     try:
-        # Use the first line only (some files report more than one stream)
-        first_line = result.stdout.strip().splitlines()[0]
-        width, height = first_line.split("x")[:2]
-        return int(width), int(height)
+        stream = json.loads(result.stdout)["streams"][0]
+        width, height = int(stream["width"]), int(stream["height"])
+
+        # Older FFmpeg versions only have the tag
+        rotation = stream.get("tags", {}).get("rotate", 0)
+
+        for side_data in stream.get("side_data_list", []):
+            rotation = side_data.get("rotation", rotation)
+
+        if round(float(rotation)) % 180 == 90:
+            return height, width
+
+        return width, height
     except Exception as error:
         raise RuntimeError("Could not determine video resolution.") from error

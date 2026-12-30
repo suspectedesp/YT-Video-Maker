@@ -14,9 +14,9 @@ Requires numpy (pip install numpy). Without numpy this step is skipped.
 import subprocess
 from typing import List, Optional, Tuple
 
+from . import config
 from .config import (
     SYNC_AMBIGUOUS_RATIO,
-    SYNC_ASSUME_RECORDING_STARTS,
     SYNC_MAX_VARIANTS,
     SYNC_MIN_CONFIDENCE,
     SYNC_SAMPLE_RATE,
@@ -26,6 +26,10 @@ from .ffmpeg_tools import NO_WINDOW, decode_audio
 
 # How far the video start/end may lie outside the MKV (seconds)
 COVER_TOLERANCE = 0.05
+
+# Part of the shorter file that must lie inside the longer one (0-1). The rest
+# may be silence before the beat starts or after it ends.
+MIN_OVERLAP = 0.5
 
 
 def has_audio_stream(ffprobe: str, media_file: str) -> bool:
@@ -57,7 +61,10 @@ def cross_correlate(np, reference, query, max_peaks=12):
     """Find the positions in `reference` where `query` fits best.
 
     Returns a list of (position_in_samples, similarity), best first.
-    Similarity is normalized (1.0 = identical, independent of volume).
+    `query` may stick out on both sides, so a position can be negative. At
+    least MIN_OVERLAP of it must lie inside `reference`.
+    Similarity is normalized (1.0 = identical, independent of volume) and
+    only looks at the part where both overlap.
     Hits close together count only once.
     """
     n_ref = len(reference)
@@ -66,18 +73,33 @@ def cross_correlate(np, reference, query, max_peaks=12):
     size = 1 << (n_ref + n_query).bit_length()
 
     spectrum = np.fft.rfft(reference, size) * np.conj(np.fft.rfft(query, size))
-    corr = np.fft.irfft(spectrum, size)[: n_ref - n_query + 1]
+    corr = np.fft.irfft(spectrum, size)
 
-    # Energy of `reference` in every window of length n_query
-    cumulative = np.concatenate(([0.0], np.cumsum(reference ** 2)))
-    energy = cumulative[n_query:] - cumulative[:-n_query]
+    min_overlap = max(1, int(MIN_OVERLAP * n_query))
+    positions = np.arange(min_overlap - n_query, n_ref - min_overlap + 1)
+    corr = corr[positions % size]  # negative positions are at the end
 
-    query_norm = np.sqrt(np.sum(query ** 2))
+    def overlap_energy(signal, start):
+        """Energy of `signal` in the overlapping part, for every position."""
+        cumulative = np.concatenate(([0.0], np.cumsum(signal ** 2)))
+        first = np.clip(start, 0, len(signal))
+        last = np.clip(start + (n_query if signal is reference else n_ref),
+                       0, len(signal))
 
-    valid = energy > 1e-4 * energy.max() if energy.max() > 0 else energy > 0
+        return cumulative[last] - cumulative[first]
+
+    ref_energy = overlap_energy(reference, positions)
+    query_energy = overlap_energy(query, -positions)
+
+    valid = (
+        (ref_energy > 1e-4 * ref_energy.max())
+        & (query_energy > 1e-4 * query_energy.max())
+    )
 
     similarity = np.zeros_like(corr)
-    similarity[valid] = corr[valid] / (query_norm * np.sqrt(energy[valid]))
+    similarity[valid] = corr[valid] / np.sqrt(
+        ref_energy[valid] * query_energy[valid]
+    )
 
     guard = int(0.25 * SYNC_SAMPLE_RATE)
     peaks = []
@@ -89,7 +111,7 @@ def cross_correlate(np, reference, query, max_peaks=12):
         if value <= 0:
             break
 
-        peaks.append((peak, value))
+        peaks.append((int(positions[peak]), value))
         similarity[max(0, peak - guard): peak + guard + 1] = 0
 
     return peaks
@@ -224,7 +246,7 @@ def choose_cuts(
     if not valid:
         return [], problems[0] if problems else "No usable alignment found."
 
-    if SYNC_ASSUME_RECORDING_STARTS == "beat":
+    if config.SYNC_ASSUME_RECORDING_STARTS == "beat":
         valid.sort(key=lambda item: abs(item[0]))
     else:
         valid.sort(key=lambda item: item[1])

@@ -1,7 +1,7 @@
 import unittest
 from unittest import mock
 
-from core import bar_range, time_utils
+from core import bar_range, config, time_utils
 
 
 class ReadBarsTest(unittest.TestCase):
@@ -9,7 +9,7 @@ class ReadBarsTest(unittest.TestCase):
 
     def setUp(self):
         for patcher in (
-            mock.patch.multiple(bar_range, LEAD_IN_BARS=1, LEAD_OUT_BARS=0),
+            mock.patch.multiple(config, LEAD_IN_BARS=1, LEAD_OUT_BARS=0),
             mock.patch.multiple(time_utils, BEATS_PER_BAR=4, BAR_OFFSET_SECONDS=0.0),
         ):
             patcher.start()
@@ -31,6 +31,15 @@ class ReadBarsTest(unittest.TestCase):
 
     def test_end_slightly_past_the_beat_is_clamped(self):
         self.assertEqual(self.read("9", "31.1")["end_time"], 60.0)
+
+    def test_warning_only_above_the_limit(self):
+        with mock.patch.object(bar_range, "SHORTS_MAX_SECONDS", 180):
+            for end_time, warns in ((190.0, False), (190.5, True)):
+                with self.subTest(end_time):
+                    warning = bar_range.length_warning(
+                        {"start_time": 10.0, "end_time": end_time}
+                    )
+                    self.assertEqual(warning is not None, warns)
 
     def test_invalid_input(self):
         for start, end in (("", "9"), ("x", "9"), ("nan", "9"), ("9", "inf"),

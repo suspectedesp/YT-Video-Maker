@@ -11,7 +11,7 @@ from typing import Any, Callable, Dict, List, NamedTuple, Optional, Sequence, Tu
 
 import customtkinter as ctk
 
-from . import theme
+from . import config, theme, user_settings
 from .auto_beat_info import (
     FROM_AUDIO,
     normalize_bpm,
@@ -19,14 +19,18 @@ from .auto_beat_info import (
     resolve_values,
 )
 from .background import BackgroundRunner
-from .bar_range import default_end_bar, describe_bars, fmt, read_bars
+from .bar_range import (
+    default_end_bar,
+    describe_bars,
+    fmt,
+    length_warning,
+    read_bars,
+)
 from .beat_loader import BeatData, load_beat
 from .config import (
     AUDIO_EXTENSIONS,
     BASE_FOLDER,
     IMAGE_EXTENSIONS,
-    LEAD_IN_BARS,
-    LEAD_OUT_BARS,
     VIDEO_EXTENSIONS,
 )
 from .crop_view import PICTURE_WIDTH, CropView, PictureView
@@ -46,6 +50,7 @@ from .render_job import (
     render,
 )
 from .result_view import ResultView
+from .settings_dialog import SettingsDialog
 from .shorts_dialog import ShortsDialog
 from .summary import RenderResult, build_console_text
 from .theme import (
@@ -70,6 +75,7 @@ MIN_HEIGHT = 560
 SCREEN_MARGIN = 80
 
 WINDOW_STATE_FILE = os.path.join(BASE_FOLDER, "window_state.json")
+USER_SETTINGS_FILE = os.path.join(BASE_FOLDER, "user_settings.json")
 
 # Optional, the program does not come with an icon
 ICON_FILE = os.path.join(BASE_FOLDER, "assets", "icon.ico")
@@ -610,15 +616,14 @@ class ShortCard:
             side="left", padx=(0, theme.SPACE_XL)
         )
 
-        make_label(
-            fields, "Chorus bar" if LEAD_IN_BARS else "Start bar"
-        ).pack(side="left", padx=gap)
+        self.start_label = make_label(fields)
+        self.start_label.pack(side="left", padx=gap)
         make_entry(fields, self.start_var).pack(side="left", padx=gap)
 
-        make_label(
-            fields, "Chorus end bar" if LEAD_OUT_BARS else "End bar"
-        ).pack(side="left", padx=(theme.SPACE_S, theme.SPACE_S))
+        self.end_label = make_label(fields)
+        self.end_label.pack(side="left", padx=(theme.SPACE_S, theme.SPACE_S))
         make_entry(fields, self.end_var).pack(side="left")
+        self.update_labels()
 
         make_label(
             fields, "Drag in the waveform, hold Shift for quarter bars",
@@ -633,10 +638,25 @@ class ShortCard:
         self.result.grid(row=2, column=0, sticky="ew", padx=padx,
                          pady=(theme.SPACE_S, theme.SPACE_M))
 
-        wrap_labels(self.frame, (self.result,))
+        # Only visible if the Short is too long
+        self.warning = make_label(self.frame, color=theme.WARNING)
+        self.warning.grid(row=3, column=0, sticky="ew", padx=padx,
+                          pady=(0, theme.SPACE_M))
+        self.warning.grid_remove()
+
+        wrap_labels(self.frame, (self.result, self.warning))
 
         self.start_var.trace_add("write", self.field_changed)
         self.end_var.trace_add("write", self.field_changed)
+
+    def update_labels(self) -> None:
+        """With a lead-in or lead-out, the Short is longer than the entered bars."""
+        self.start_label.configure(
+            text="Chorus bar" if config.LEAD_IN_BARS else "Start bar"
+        )
+        self.end_label.configure(
+            text="Chorus end bar" if config.LEAD_OUT_BARS else "End bar"
+        )
 
     def field_changed(self, *args) -> None:
         if self.report_changes:
@@ -653,6 +673,7 @@ class ShortCard:
     def show_state(self, bars: Optional[Dict[str, float]],
                    error: Optional[str]) -> None:
         self.waveform.set_range(bars)
+        show_or_hide(self.warning, length_warning(bars) if bars else None)
 
         if bars is not None:
             self.result.configure(text=describe_bars(bars), text_color=theme.TEXT)
@@ -795,8 +816,13 @@ class AppWindow(ctk.CTk):
         ).pack(padx=2 * theme.SPACE_XL)
 
         theme.primary_button(card, "Choose beat", self.choose_beat).pack(
-            pady=(theme.SPACE_L, theme.SPACE_XL)
+            pady=(theme.SPACE_L, theme.SPACE_S)
         )
+
+        self.empty_settings_button = theme.secondary_button(
+            card, "Settings", self.open_settings
+        )
+        self.empty_settings_button.pack(pady=(0, theme.SPACE_XL))
 
         # Only visible after an error, see show_load_error
         self.empty_error = make_label(card, color=theme.ERROR)
@@ -891,6 +917,24 @@ class AppWindow(ctk.CTk):
         self.beat_label = make_label(bar, color=theme.MUTED)
         self.beat_label.configure(anchor="e")
         self.beat_label.grid(row=0, column=1, sticky="ew", padx=theme.SPACE_S)
+
+        theme.secondary_button(bar, "Settings", self.open_settings).grid(
+            row=0, column=2
+        )
+
+    def open_settings(self) -> SettingsDialog:
+        return SettingsDialog(
+            self, user_settings.current(), user_settings.DEFAULTS,
+            self.save_settings,
+        )
+
+    def save_settings(self, values: Dict[str, Any]) -> None:
+        """Raises OSError if the file cannot be written."""
+        user_settings.save(USER_SETTINGS_FILE, values)
+        user_settings.apply(values)
+
+        self.short_card.update_labels()
+        self.refresh()
 
     def show_tab(self, name: str) -> None:
         self.tab = name
@@ -1344,6 +1388,7 @@ def run(ffmpeg: str, ffprobe: str) -> None:
 
     Raises KeyboardInterrupt after Ctrl+C in the console.
     """
+    user_settings.apply(user_settings.load(USER_SETTINGS_FILE))
     window = AppWindow(ffmpeg, ffprobe)
 
     try:

@@ -7,7 +7,7 @@ import time
 import unittest
 from unittest import mock
 
-from core import render_job, synced_short
+from core import config, render_job, synced_short
 from core.ffmpeg_tools import RenderCancelled, RunControl
 from core.render_job import Inputs, RenderError, plan_steps
 from core.synced_short import SyncResult
@@ -36,12 +36,15 @@ class RenderJobTest(unittest.TestCase):
         self.steps = []
 
         names = MEDIA_FUNCTIONS + ("create_youtube_file", "get_media_duration")
-        patcher = mock.patch.multiple(
-            render_job, ALWAYS_CREATE_FULL_SHORT=False,
-            **{name: getattr(self.media, name) for name in names}
-        )
-        patcher.start()
-        self.addCleanup(patcher.stop)
+
+        for patcher in (
+            mock.patch.multiple(
+                render_job, **{name: getattr(self.media, name) for name in names}
+            ),
+            mock.patch.object(config, "ALWAYS_CREATE_FULL_SHORT", False),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
 
     def render(self, mkv_file="take.mkv", control=None):
         inputs = Inputs(
@@ -73,6 +76,15 @@ class RenderJobTest(unittest.TestCase):
         self.assertCountEqual(
             self.steps[5:], [(step, "done", "") for step in expected[1:]]
         )
+
+    def test_old_shorts_are_reported_but_kept(self):
+        output = os.path.join(self.folder, "Beat")
+        os.mkdir(output)
+        old = os.path.join(output, "Beat_SHORT_VIDEO_SYNCED_ALT1.mp4")
+        open(old, "w").close()
+
+        self.assertEqual(self.render(mkv_file="").old_files, [old])
+        self.assertTrue(os.path.exists(old))
 
     def test_failed_step_has_the_old_title(self):
         self.media.create_thumbnail.side_effect = RuntimeError("boom")

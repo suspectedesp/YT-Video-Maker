@@ -5,11 +5,12 @@ import subprocess
 from collections import namedtuple
 from typing import Optional
 
+from . import config
 from .config import (
     NORMAL_WIDTH, NORMAL_HEIGHT,
     SHORT_WIDTH, SHORT_HEIGHT,
     THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT,
-    THUMBNAIL_MODE, THUMBNAIL_MAX_BYTES,
+    THUMBNAIL_MAX_BYTES,
     VIDEO_CODEC, AUDIO_CODEC,
     CRF, AUDIO_BITRATE,
     STILL_FPS, STILL_PRESET,
@@ -78,7 +79,7 @@ def create_thumbnail(ffmpeg: str, image_file: str, output_file: str) -> None:
     """
     print(f"\nCreating {THUMBNAIL_WIDTH}x{THUMBNAIL_HEIGHT} thumbnail...")
 
-    if THUMBNAIL_MODE == "fill":
+    if config.THUMBNAIL_MODE == "fill":
         video_filter = (
             f"scale={THUMBNAIL_WIDTH}:{THUMBNAIL_HEIGHT}"
             ":force_original_aspect_ratio=increase,"

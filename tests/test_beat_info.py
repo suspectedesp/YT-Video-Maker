@@ -1,7 +1,9 @@
+import os
+import tempfile
 import unittest
 from unittest import mock
 
-from core import beat_info
+from core import beat_info, config
 
 
 class GetBeatInfoTest(unittest.TestCase):
@@ -11,6 +13,9 @@ class GetBeatInfoTest(unittest.TestCase):
             "Dark Trap 140 Fmin.mp3": ("Dark Trap", 140, "Fmin"),
             "MyBeat Fmin 140.mp3": ("MyBeat", 140, "Fmin"),
             "MyBeat 140bpm Fmin.mp3": ("MyBeat", 140, "Fmin"),
+            "MyBeat Fmin 140bpm.mp3": ("MyBeat", 140, "Fmin"),
+            "MyBeat 140 BPM Fmin.mp3": ("MyBeat", 140, "Fmin"),
+            "MyBeat Fmin 140 bpm.mp3": ("MyBeat", 140, "Fmin"),
         }
 
         for file_name, expected in cases.items():
@@ -21,12 +26,33 @@ class GetBeatInfoTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             beat_info.get_beat_info("MyBeat.mp3")
 
+    def test_other_numbers_are_no_bpm(self):
+        for file_name in ("Beat Pack 2 final.mp3", "Dark 2024 Fmin.mp3"):
+            with self.subTest(file_name), self.assertRaises(ValueError):
+                beat_info.get_beat_info(file_name)
+
+
+class ReadTextFileTest(unittest.TestCase):
+
+    def test_encodings(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "shorts.txt")
+
+            for encoding in ("utf-8", "utf-8-sig", "utf-16", "cp1252"):
+                with self.subTest(encoding):
+                    with open(path, "wb") as file:
+                        file.write("0:00 F\u00fcr\r\n".encode(encoding))
+
+                    self.assertEqual(
+                        beat_info.read_text_file(path), "0:00 F\u00fcr\n"
+                    )
+
 
 class YoutubeTextTest(unittest.TestCase):
 
     def test_beatname_is_replaced_in_all_parts(self):
         with mock.patch.multiple(
-            beat_info,
+            config,
             BEFORE_TIMESTAMPS="\nBEATNAME before\n",
             AFTER_TIMESTAMPS="\nafter BEATNAME\n",
         ):
@@ -38,7 +64,7 @@ class YoutubeTextTest(unittest.TestCase):
 
     def test_empty_parts_are_skipped(self):
         with mock.patch.multiple(
-            beat_info, BEFORE_TIMESTAMPS="", AFTER_TIMESTAMPS=" \n"
+            config, BEFORE_TIMESTAMPS="", AFTER_TIMESTAMPS=" \n"
         ):
             self.assertEqual(beat_info.build_youtube_text("0:00", "X"), "0:00\n")
 

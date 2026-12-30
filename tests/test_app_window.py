@@ -1,5 +1,7 @@
 import contextlib
 import io
+import os
+import tempfile
 import time
 import tkinter as tk
 import unittest
@@ -9,7 +11,7 @@ from core.beat_loader import BeatData
 from core.render_job import RenderError
 
 try:
-    from core import app_window
+    from core import app_window, shorts_dialog
 except ImportError as error:
     raise unittest.SkipTest(f"needs customtkinter ({error})")
 
@@ -58,7 +60,7 @@ class AppWindowTest(unittest.TestCase):
             mock.patch.object(app_window, "load_size", return_value=None),
             mock.patch.object(app_window, "load_peaks", return_value=[0.5, 1.0]),
             mock.patch.multiple(
-                "core.bar_range", LEAD_IN_BARS=1, LEAD_OUT_BARS=0
+                "core.config", LEAD_IN_BARS=1, LEAD_OUT_BARS=0
             ),
             mock.patch.multiple(
                 "core.time_utils", BEATS_PER_BAR=4, BAR_OFFSET_SECONDS=0.0
@@ -113,6 +115,18 @@ class AppWindowTest(unittest.TestCase):
 
         self.window.short_card.end_var.set("9")
         self.assert_ready()
+
+    def test_long_short_is_only_a_warning(self):
+        card = self.window.short_card
+        self.window.show_beat(make_beat(duration=400.0))
+        self.assertFalse(card.warning.grid_info())
+
+        card.end_var.set("120")
+        self.assertTrue(card.warning.grid_info())
+        self.assert_ready()
+
+        card.end_var.set("999")
+        self.assertFalse(card.warning.grid_info())
 
     def test_status_colors(self):
         theme = app_window.theme
@@ -176,6 +190,15 @@ class AppWindowTest(unittest.TestCase):
         self.assertFalse(dialog.winfo_exists())
         self.assert_ready()
         self.assertEqual(window.collect().shorts_file, "beats/template.txt")
+
+    def test_preview_of_a_text_file_in_the_windows_encoding(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "shorts.txt")
+
+            with open(path, "wb") as file:
+                file.write("0:00 F\u00fcr".encode("cp1252"))
+
+            self.assertEqual(shorts_dialog.read_start(path), "0:00 F\u00fcr")
 
     def test_offered_text_files_can_be_declined(self):
         window = self.window
