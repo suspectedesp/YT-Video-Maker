@@ -1,0 +1,998 @@
+"""The main window: choose a beat, check everything, create the files.
+
+Try it without rendering:  python -m core.app_window
+"""
+
+import os
+import shutil
+import sys
+import tempfile
+import tkinter as tk
+from tkinter import filedialog
+from typing import Any, Callable, Dict, List, NamedTuple, Optional, Sequence, Tuple
+
+import customtkinter as ctk
+
+from . import theme
+from .auto_beat_info import normalize_bpm, relative_key, resolve_values
+from .background import BackgroundRunner
+from .bar_range import default_end_bar, describe_bars, fmt, read_bars
+from .beat_loader import BeatData, load_beat
+from .config import (
+    AUDIO_EXTENSIONS,
+    IMAGE_EXTENSIONS,
+    LEAD_IN_BARS,
+    LEAD_OUT_BARS,
+    VIDEO_EXTENSIONS,
+)
+from .crop_view import CropView, PictureView
+from .ffmpeg_tools import extract_frame, find_ffmpeg, get_video_resolution
+from .file_finder import describe_file, dialog_filetypes
+from .render_job import Inputs
+from .time_utils import format_bpm, format_time, seconds_to_bar
+
+WINDOW_WIDTH = 1080
+WINDOW_HEIGHT = 780
+MIN_WIDTH = 880
+MIN_HEIGHT = 560
+
+# Kept free for the title bar and the taskbar
+SCREEN_MARGIN = 80
+
+# Entries of the file menus
+CHOOSE_FILE = "Choose file…"
+NO_VIDEO = "No video"
+NO_ARTWORK = "No artwork selected"
+
+SHORTS_MISSING = "Choose a shorts.txt, it is the template for the description."
+
+
+# ============================================================
+# Window size
+# ============================================================
+
+def fit_window(screen_width: int, screen_height: int,
+               scaling: float) -> Tuple[int, int]:
+    """Window size that fits on the screen, in unscaled units."""
+    return (
+        int(min(WINDOW_WIDTH, screen_width / scaling)),
+        int(min(WINDOW_HEIGHT, screen_height / scaling - SCREEN_MARGIN)),
+    )
+
+
+def get_screen_size(window: tk.Tk) -> Tuple[int, int]:
+    """Size of the main screen in real pixels."""
+    if sys.platform.startswith("win"):
+        import ctypes
+
+        # Tk may have read the size before customtkinter made the program
+        # DPI aware. It would then be scaled down already.
+        metrics = ctypes.windll.user32.GetSystemMetrics
+
+        return metrics(0), metrics(1)
+
+    return window.winfo_screenwidth(), window.winfo_screenheight()
+
+
+# ============================================================
+# Small widgets
+# ============================================================
+
+def make_label(parent, text: str = "", size: int = theme.SIZE_TEXT,
+               bold: bool = False, color: str = theme.TEXT) -> ctk.CTkLabel:
+    return ctk.CTkLabel(
+        parent, text=text, font=theme.font(size, bold), text_color=color,
+        anchor="w", justify="left",
+    )
+
+
+def make_entry(parent, variable: tk.StringVar) -> ctk.CTkEntry:
+    return ctk.CTkEntry(
+        parent, textvariable=variable, width=72, font=theme.font(),
+        corner_radius=theme.FIELD_RADIUS, border_width=1,
+        fg_color=theme.FIELD, border_color=theme.BORDER, text_color=theme.TEXT,
+    )
+
+
+def small_button(parent, text: str, command: Callable[[], Any],
+                 width: int = 44) -> ctk.CTkButton:
+    button = theme.secondary_button(parent, text, command)
+    button.configure(width=width, height=28)
+
+    return button
+
+
+def wrap_labels(container: ctk.CTkFrame, labels: Sequence[ctk.CTkLabel],
+                reserved: int = 2 * theme.SPACE_L) -> None:
+    """Break the lines of the labels at the width of the container."""
+
+    def update(event):
+        scaling = ctk.ScalingTracker.get_widget_scaling(container)
+        width = max(1, int(event.width / scaling) - reserved)
+
+        for label in labels:
+            label.configure(wraplength=width)
+
+    container.bind("<Configure>", update)
+
+
+def show_or_hide(label: ctk.CTkLabel, text: Optional[str]) -> None:
+    """Empty labels take no space. The label must be in a grid."""
+    label.configure(text=text or "")
+
+    if text:
+        label.grid()
+    else:
+        label.grid_remove()
+
+
+# ============================================================
+# Previews (in a background thread)
+# ============================================================
+
+class Preview(NamedTuple):
+    info: str
+    source_size: Optional[Tuple[int, int]]
+    picture_file: str
+    error: Optional[str]
+
+
+def load_preview(ffmpeg: str, ffprobe: str, kind: str, path: str,
+                 size: Tuple[int, int], picture_file: str) -> Preview:
+    """Create a small PNG for an image or video. Does not use Tk."""
+    info, seconds = describe_file(ffprobe, kind, path)
+    source_size = None
+    problem = None
+
+    try:
+        source_size = get_video_resolution(ffprobe, path)
+    except Exception:
+        pass  # the preview is still tried
+
+    try:
+        extract_frame(ffmpeg, path, seconds, picture_file, *size)
+    except Exception as error:
+        problem = str(error)
+
+    return Preview(info, source_size, picture_file, problem)
+
+
+# ============================================================
+# Cards
+# ============================================================
+
+class BeatCard:
+    """Name, length, BPM and key."""
+
+    def __init__(self, parent, on_change: Callable[..., None],
+                 on_change_beat: Callable[[], None]):
+        self.frame = theme.card(parent)
+        self.frame.columnconfigure(0, weight=1)
+
+        self.bpm_var = tk.StringVar(self.frame)
+        self.key_var = tk.StringVar(self.frame)
+        self.duration = 0.0
+
+        padx = theme.SPACE_L
+
+        self.name = make_label(self.frame, size=theme.SIZE_TITLE, bold=True)
+        self.name.grid(row=0, column=0, sticky="ew", padx=padx,
+                       pady=(theme.SPACE_M, 0))
+
+        self.length = make_label(
+            self.frame, size=theme.SIZE_HINT, color=theme.MUTED
+        )
+        self.length.grid(row=1, column=0, sticky="ew", padx=padx)
+
+        theme.secondary_button(
+            self.frame, "Change beat", on_change_beat
+        ).grid(row=0, column=1, rowspan=2, padx=padx, pady=(theme.SPACE_M, 0))
+
+        fields = ctk.CTkFrame(self.frame, fg_color="transparent")
+        fields.grid(row=2, column=0, columnspan=2, sticky="w", padx=padx,
+                    pady=(theme.SPACE_S, theme.SPACE_M))
+
+        self.build_fields(fields)
+
+        self.error = make_label(self.frame, color=theme.ERROR)
+        self.source = make_label(
+            self.frame, size=theme.SIZE_HINT, color=theme.MUTED
+        )
+        self.warning = make_label(
+            self.frame, size=theme.SIZE_HINT, color=theme.WARNING
+        )
+
+        notes = (self.error, self.source, self.warning)
+
+        for row, label in enumerate(notes, start=3):
+            label.grid(row=row, column=0, columnspan=2, sticky="ew", padx=padx,
+                       pady=(0, theme.SPACE_S))
+            label.grid_remove()
+
+        wrap_labels(self.frame, notes)
+
+        self.bpm_var.trace_add("write", on_change)
+        self.key_var.trace_add("write", on_change)
+
+    def build_fields(self, fields) -> None:
+        gap = (0, theme.SPACE_S)
+        section_gap = (theme.SPACE_L, theme.SPACE_S)
+
+        make_label(fields, "BPM").pack(side="left", padx=gap)
+        self.bpm_entry = make_entry(fields, self.bpm_var)
+        self.bpm_entry.pack(side="left", padx=gap)
+
+        small_button(fields, "/2", lambda: self.scale_bpm(0.5)).pack(
+            side="left", padx=(0, theme.SPACE_XS)
+        )
+        small_button(fields, "x2", lambda: self.scale_bpm(2)).pack(side="left")
+
+        self.bpm_choices = ctk.CTkFrame(fields, fg_color="transparent")
+        self.bpm_choices.pack(side="left")
+
+        make_label(fields, "Key").pack(side="left", padx=section_gap)
+        make_entry(fields, self.key_var).pack(side="left", padx=gap)
+
+        small_button(
+            fields, "Relative", self.switch_to_relative, width=72
+        ).pack(side="left")
+
+        self.key_choices = ctk.CTkFrame(fields, fg_color="transparent")
+        self.key_choices.pack(side="left")
+
+    def show(self, beat: BeatData) -> None:
+        self.name.configure(text=beat.name)
+        self.duration = beat.duration
+
+        bpm_choices: List[str] = []
+        key_choices: List[str] = []
+        source = None
+        warnings = []
+
+        if beat.known is not None:
+            bpm, key = beat.known
+            bpm_text = format_bpm(bpm)
+
+        elif beat.suggestion is not None:
+            result = beat.suggestion
+            bpm_text = format_bpm(normalize_bpm(result["bpm"]))
+            key = result["key"]
+
+            bpm_choices = [
+                format_bpm(normalize_bpm(value))
+                for value in result["bpm_candidates"][:3]
+            ]
+            key_choices = result["key_candidates"][:3]
+
+            source = (
+                f"BPM: {result['bpm_source']}. Key: {result['key_source']}. "
+                "Please check them."
+            )
+
+            if result["bpm_conflict"]:
+                warnings.append(result["bpm_conflict"])
+
+            if result["key_uncertain"]:
+                warnings.append(
+                    "The key estimate is uncertain. Minor and its relative "
+                    "major are often mixed up (Fmin and G#maj)."
+                )
+
+        else:
+            bpm_text = key = ""
+
+            if beat.note:
+                warnings.append(beat.note)
+
+        self.show_choices(self.bpm_choices, bpm_choices, self.bpm_var)
+        self.show_choices(self.key_choices, key_choices, self.key_var)
+
+        show_or_hide(self.source, source)
+        show_or_hide(self.warning, "\n".join(warnings))
+
+        self.bpm_var.set(bpm_text)
+        self.key_var.set(key)
+
+    def show_choices(self, frame, values: List[str],
+                     variable: tk.StringVar) -> None:
+        """One small button per candidate, nothing without alternatives."""
+        for child in frame.winfo_children():
+            child.destroy()
+
+        # The frame would keep its old width without children
+        frame.configure(width=1, height=1)
+
+        if len(values) < 2:
+            return
+
+        make_label(frame, "or", theme.SIZE_HINT, color=theme.MUTED).pack(
+            side="left", padx=(theme.SPACE_S, 0)
+        )
+
+        for value in values:
+            small_button(
+                frame, value, lambda v=value: variable.set(v), width=52
+            ).pack(side="left", padx=(theme.SPACE_XS, 0))
+
+    def scale_bpm(self, factor: float) -> None:
+        try:
+            value = float(self.bpm_var.get().strip().replace(",", ".")) * factor
+            self.bpm_var.set(format_bpm(normalize_bpm(value)))
+        except (ValueError, OverflowError):
+            pass  # not a number, the error is already shown
+
+    def switch_to_relative(self) -> None:
+        other = relative_key(self.key_var.get())
+
+        if other:
+            self.key_var.set(other)
+
+    def show_state(self, bpm: Optional[float], error: Optional[str]) -> None:
+        text = format_time(self.duration)
+
+        if bpm is not None:
+            bars = round(seconds_to_bar(self.duration, bpm) - 1, 1)
+            text += f"  ·  {fmt(bars)} bars"
+
+        self.length.configure(text=text)
+        show_or_hide(self.error, error)
+
+
+class FileCard:
+    """Choose an image or a video, with preview.
+
+    path is the chosen file, or "" for none.
+    """
+
+    def __init__(self, parent, window: "AppWindow", title: str, kind: str,
+                 extensions: Sequence[str], none_label: str):
+        self.window = window
+        self.title = title
+        self.kind = kind
+        self.extensions = extensions
+        self.none_label = none_label
+
+        self.path = ""
+        self.folder = ""
+        self.files: Dict[str, str] = {}   # menu entry -> path
+        self.previews = 0
+
+        self.frame = theme.card(parent)
+        self.frame.columnconfigure(0, weight=1)
+
+        grid = {"column": 0, "sticky": "ew", "padx": theme.SPACE_L}
+
+        make_label(
+            self.frame, title, theme.SIZE_CARD_TITLE, bold=True
+        ).grid(row=0, pady=(theme.SPACE_M, theme.SPACE_S), **grid)
+
+        # A plain tk.Canvas has unscaled margins, the frame around it does not
+        holder = ctk.CTkFrame(self.frame, fg_color="transparent")
+        holder.grid(row=1, **grid)
+
+        self.view = CropView(holder) if kind == "video" else PictureView(holder)
+        self.view.pack(fill="x")
+
+        self.menu = ctk.CTkOptionMenu(
+            self.frame, values=[], command=self.menu_changed,
+            dynamic_resizing=False, height=32,
+            corner_radius=theme.FIELD_RADIUS,
+            font=theme.font(), dropdown_font=theme.font(),
+            fg_color=theme.FIELD, button_color=theme.FIELD,
+            button_hover_color=theme.BORDER, text_color=theme.TEXT,
+            dropdown_fg_color=theme.FIELD, dropdown_hover_color=theme.BORDER,
+            dropdown_text_color=theme.TEXT,
+        )
+        self.menu.grid(row=2, pady=(theme.SPACE_S, 0), **grid)
+
+        self.info = make_label(
+            self.frame, size=theme.SIZE_HINT, color=theme.MUTED
+        )
+        self.info.grid(row=3, pady=(theme.SPACE_XS, theme.SPACE_M), **grid)
+
+        wrap_labels(self.frame, (self.info,))
+
+    # --- Choice -----------------------------------------------
+
+    def show(self, files: List[str], folder: str) -> None:
+        """Offer the files and choose the first one."""
+        self.folder = folder
+        self.files = {}
+
+        for path in files:
+            self.files[self.unique_label(path)] = path
+
+        self.select(files[0] if files else "")
+
+    def unique_label(self, path: str) -> str:
+        name = os.path.basename(path)
+
+        if name not in self.files:
+            return name
+
+        return f"{name}  ({os.path.dirname(path)})"
+
+    def add_file(self, path: str) -> None:
+        """Offer another file and choose it."""
+        known = [os.path.normpath(other) for other in self.files.values()]
+
+        if os.path.normpath(path) in known:
+            path = list(self.files.values())[known.index(os.path.normpath(path))]
+        else:
+            self.files[self.unique_label(path)] = path
+
+        self.select(path)
+
+    def menu_changed(self, label: str) -> None:
+        if label != CHOOSE_FILE:
+            self.select(self.files.get(label, ""))
+            return
+
+        self.update_menu()  # shows the old choice while the dialog is open
+
+        path = filedialog.askopenfilename(
+            parent=self.window,
+            title=f"Select your {self.title.lower()}",
+            initialdir=self.folder,
+            filetypes=dialog_filetypes(
+                "Image files" if self.kind == "image" else "Video files",
+                self.extensions,
+            ),
+        )
+
+        if path:
+            self.add_file(path)
+
+    def update_menu(self) -> None:
+        entries = list(self.files)
+
+        if self.kind == "video":
+            entries.append(NO_VIDEO)
+
+        self.menu.configure(values=entries + [CHOOSE_FILE])
+
+        self.menu.set(next(
+            (label for label, path in self.files.items() if path == self.path),
+            self.none_label,
+        ))
+
+    def select(self, path: str) -> None:
+        self.path = path
+        self.update_menu()
+
+        if path:
+            self.view.show_text("Loading preview…")
+            self.info.configure(text=os.path.basename(path))
+            self.start_preview(path)
+        elif self.kind == "video":
+            self.view.show_text("Without a recording, only the Short audio "
+                                "is created.")
+            self.info.configure(text="")
+        else:
+            self.view.show_text("Choose an artwork for the video and the "
+                                "thumbnail.")
+            self.info.configure(text="")
+
+        self.window.refresh()
+
+    # --- Preview ----------------------------------------------
+
+    def start_preview(self, path: str) -> None:
+        self.previews += 1
+
+        window = self.window
+        size = self.view.preview_size()
+        picture_file = os.path.join(
+            window.temp_dir, f"{self.kind}_{self.previews}.png"
+        )
+
+        window.runner.run(
+            self.kind,
+            lambda: load_preview(
+                window.ffmpeg, window.ffprobe, self.kind, path, size, picture_file
+            ),
+            lambda preview: self.show_preview(path, preview),
+            lambda error: self.show_preview(
+                path, Preview(os.path.basename(path), None, "", str(error))
+            ),
+        )
+
+    def show_preview(self, path: str, preview: Preview) -> None:
+        if path != self.path:
+            return  # another file (or none) has been chosen meanwhile
+
+        problem = preview.error
+
+        if not problem:
+            try:
+                # PhotoImage reads the file immediately
+                self.view.show_photo(tk.PhotoImage(
+                    master=self.window, file=preview.picture_file
+                ))
+            except tk.TclError as error:
+                problem = str(error)
+
+        if problem:
+            self.view.show_text(f"No preview available\n\n{problem}")
+
+        info = preview.info
+
+        if isinstance(self.view, CropView):
+            hint = self.view.set_source(preview.source_size)
+
+            if hint:
+                info += f"\n{hint}"
+
+        self.info.configure(text=info)
+
+
+class ShortCard:
+    """Start and end bar of the Short."""
+
+    def __init__(self, parent, on_change: Callable[..., None]):
+        self.frame = theme.card(parent)
+        self.frame.columnconfigure(0, weight=1)
+
+        self.start_var = tk.StringVar(self.frame)
+        self.end_var = tk.StringVar(self.frame)
+
+        padx = theme.SPACE_L
+
+        make_label(
+            self.frame, "Short", theme.SIZE_CARD_TITLE, bold=True
+        ).grid(row=0, column=0, sticky="ew", padx=padx,
+               pady=(theme.SPACE_M, theme.SPACE_S))
+
+        fields = ctk.CTkFrame(self.frame, fg_color="transparent")
+        fields.grid(row=1, column=0, sticky="w", padx=padx)
+
+        gap = (0, theme.SPACE_S)
+
+        make_label(
+            fields, "Chorus bar" if LEAD_IN_BARS else "Start bar"
+        ).pack(side="left", padx=gap)
+        make_entry(fields, self.start_var).pack(side="left", padx=gap)
+
+        make_label(
+            fields, "Chorus end bar" if LEAD_OUT_BARS else "End bar"
+        ).pack(side="left", padx=(theme.SPACE_S, theme.SPACE_S))
+        make_entry(fields, self.end_var).pack(side="left")
+
+        self.result = make_label(self.frame)
+        self.result.grid(row=2, column=0, sticky="ew", padx=padx,
+                         pady=(theme.SPACE_S, 0))
+
+        hint = make_label(
+            self.frame,
+            "The cut runs from the start of the start bar to the start of the "
+            "end bar.  Example: bar 9 -> 17 = 8 bars.",
+            theme.SIZE_HINT, color=theme.MUTED,
+        )
+        hint.grid(row=3, column=0, sticky="ew", padx=padx,
+                  pady=(theme.SPACE_XS, theme.SPACE_M))
+
+        wrap_labels(self.frame, (self.result, hint))
+
+        self.start_var.trace_add("write", on_change)
+        self.end_var.trace_add("write", on_change)
+
+    def show(self, end_bar: int) -> None:
+        self.start_var.set("1")
+        self.end_var.set(str(end_bar))
+
+    def show_state(self, bars: Optional[Dict[str, float]],
+                   error: Optional[str]) -> None:
+        if bars is not None:
+            self.result.configure(text=describe_bars(bars), text_color=theme.TEXT)
+        elif error:
+            self.result.configure(text=error, text_color=theme.ERROR)
+        else:
+            self.result.configure(
+                text="The times appear when BPM and key are valid.",
+                text_color=theme.MUTED,
+            )
+
+
+# ============================================================
+# Window
+# ============================================================
+
+class AppWindow(ctk.CTk):
+
+    def __init__(self, ffmpeg: str, ffprobe: str):
+        theme.setup()
+        super().__init__(fg_color=theme.BG)
+
+        self.title("Type Beat Video Maker")
+
+        self.ffmpeg = ffmpeg
+        self.ffprobe = ffprobe
+        self.temp_dir = tempfile.mkdtemp(prefix="beatmaker_")
+        self.runner = BackgroundRunner(self)
+
+        self.beat: Optional[BeatData] = None
+        self.shorts_file: Optional[str] = None
+
+        # Results of refresh()
+        self.beat_values: Optional[Tuple[Any, str]] = None
+        self.bars: Optional[Dict[str, float]] = None
+        self.problem: Optional[str] = None
+
+        self.set_window_size()
+
+        self.columnconfigure(0, weight=1)
+        self.rowconfigure(0, weight=1)
+
+        self.pages = {
+            "empty": self.build_empty_page(),
+            "loading": self.build_loading_page(),
+            "main": self.build_main_page(),
+        }
+        self.page = ""
+        self.show_page("empty")
+
+        modifier = "Command" if sys.platform == "darwin" else "Control"
+
+        for key in ("o", "O"):
+            self.bind(f"<{modifier}-{key}>", lambda event: self.choose_beat())
+
+        for key in ("<Return>", "<KP_Enter>"):
+            self.bind(key, lambda event: self.create())
+
+    def set_window_size(self) -> None:
+        scaling = ctk.ScalingTracker.get_window_scaling(self)
+        screen_width, screen_height = get_screen_size(self)
+        width, height = fit_window(screen_width, screen_height, scaling)
+
+        x = max(0, int(screen_width - width * scaling) // 2)
+        y = max(0, int(screen_height - height * scaling) // 3)
+
+        self.minsize(min(MIN_WIDTH, width), min(MIN_HEIGHT, height))
+        self.geometry(f"{width}x{height}+{x}+{y}")
+
+    def destroy(self) -> None:
+        shutil.rmtree(self.temp_dir, ignore_errors=True)
+
+        # Otherwise Tk complains about timers whose window is gone
+        for timer in self.tk.splitlist(self.tk.call("after", "info")):
+            self.after_cancel(timer)
+
+        super().destroy()
+
+    # --------------------------------------------------------
+    # Pages
+    # --------------------------------------------------------
+
+    def build_centered_card(self) -> Tuple[ctk.CTkFrame, ctk.CTkFrame]:
+        page = ctk.CTkFrame(self, fg_color="transparent")
+        page.columnconfigure(0, weight=1)
+        page.rowconfigure(0, weight=1)
+
+        card = theme.card(page)
+        card.grid(row=0, column=0)
+
+        return page, card
+
+    def build_empty_page(self) -> ctk.CTkFrame:
+        page, card = self.build_centered_card()
+
+        make_label(
+            card, "Choose a beat to start", theme.SIZE_TITLE, bold=True
+        ).pack(padx=2 * theme.SPACE_XL, pady=(theme.SPACE_XL, theme.SPACE_S))
+
+        make_label(
+            card, "Artwork, recording and shorts.txt are searched for in its "
+            "folder.", color=theme.MUTED,
+        ).pack(padx=2 * theme.SPACE_XL)
+
+        theme.primary_button(card, "Choose beat", self.choose_beat).pack(
+            pady=(theme.SPACE_L, theme.SPACE_XL)
+        )
+
+        # Only visible after an error, see show_load_error
+        self.empty_error = make_label(card, color=theme.ERROR)
+        self.empty_error.configure(wraplength=480)
+        return page
+
+    def build_loading_page(self) -> ctk.CTkFrame:
+        page, card = self.build_centered_card()
+
+        make_label(
+            card, "Reading beat…", theme.SIZE_CARD_TITLE, bold=True
+        ).pack(padx=2 * theme.SPACE_XL, pady=(theme.SPACE_XL, theme.SPACE_M))
+
+        self.loading_bar = ctk.CTkProgressBar(
+            card, width=280, mode="indeterminate",
+            fg_color=theme.FIELD, progress_color=theme.ACCENT,
+        )
+        self.loading_bar.pack(
+            padx=2 * theme.SPACE_XL, pady=(0, theme.SPACE_XL)
+        )
+
+        return page
+
+    def build_main_page(self) -> ctk.CTkFrame:
+        page = ctk.CTkFrame(self, fg_color="transparent")
+        page.columnconfigure(0, weight=1)
+        page.rowconfigure(0, weight=1)
+
+        content = ctk.CTkScrollableFrame(
+            page, fg_color="transparent", corner_radius=0,
+            scrollbar_button_color=theme.BORDER,
+            scrollbar_button_hover_color=theme.MUTED,
+        )
+        content.grid(row=0, column=0, sticky="nsew")
+        content.columnconfigure((0, 1), weight=1, uniform="cards")
+
+        gap = theme.SPACE_M
+        side = theme.SPACE_S
+
+        self.beat_card = BeatCard(content, self.refresh, self.choose_beat)
+        self.beat_card.frame.grid(
+            row=0, column=0, columnspan=2, sticky="ew", padx=side,
+            pady=(theme.SPACE_S, gap),
+        )
+
+        self.artwork_card = FileCard(
+            content, self, "Artwork", "image", IMAGE_EXTENSIONS, NO_ARTWORK
+        )
+        self.artwork_card.frame.grid(
+            row=1, column=0, sticky="nsew", padx=(side, gap // 2),
+        )
+
+        self.recording_card = FileCard(
+            content, self, "Recording", "video", VIDEO_EXTENSIONS, NO_VIDEO
+        )
+        self.recording_card.frame.grid(
+            row=1, column=1, sticky="nsew", padx=(gap // 2, side),
+        )
+
+        self.short_card = ShortCard(content, self.refresh)
+        self.short_card.frame.grid(
+            row=2, column=0, columnspan=2, sticky="ew", padx=side, pady=gap,
+        )
+
+        self.template_card = self.build_template_card(content)
+        self.template_card.grid(
+            row=3, column=0, columnspan=2, sticky="ew", padx=side,
+            pady=(0, gap),
+        )
+
+        self.build_footer(page)
+
+        return page
+
+    def build_template_card(self, parent) -> ctk.CTkFrame:
+        card = theme.card(parent)
+        card.columnconfigure(0, weight=1)
+
+        make_label(
+            card, "Description template missing", color=theme.WARNING
+        ).grid(row=0, column=0, sticky="ew", padx=theme.SPACE_L,
+               pady=theme.SPACE_M)
+
+        theme.secondary_button(
+            card, "Choose file", self.choose_shorts_file
+        ).grid(row=0, column=1, padx=theme.SPACE_L, pady=theme.SPACE_M)
+
+        return card
+
+    def build_footer(self, page) -> None:
+        """Outside of the scrolling area, so "Create" is always visible."""
+        footer = ctk.CTkFrame(page, fg_color=theme.SURFACE, corner_radius=0)
+        footer.grid(row=1, column=0, sticky="ew")
+        footer.columnconfigure(0, weight=1)
+
+        self.status = make_label(footer)
+        self.status.grid(row=0, column=0, sticky="ew", padx=theme.SPACE_L,
+                         pady=theme.SPACE_M)
+
+        self.create_button = theme.primary_button(footer, "Create", self.create)
+        self.create_button.grid(row=0, column=1, padx=theme.SPACE_L,
+                                pady=theme.SPACE_M)
+
+        wrap_labels(footer, (self.status,), reserved=220)
+
+    def show_page(self, name: str) -> None:
+        self.page = name
+
+        for page_name, page in self.pages.items():
+            if page_name == name:
+                page.grid(row=0, column=0, sticky="nsew")
+            else:
+                page.grid_forget()
+
+        if name == "loading":
+            self.loading_bar.start()
+        else:
+            self.loading_bar.stop()
+
+    # --------------------------------------------------------
+    # Beat
+    # --------------------------------------------------------
+
+    def choose_beat(self) -> None:
+        audio_file = filedialog.askopenfilename(
+            parent=self,
+            title="Select your type beat",
+            filetypes=dialog_filetypes("Audio files", AUDIO_EXTENSIONS),
+        )
+
+        if audio_file:
+            self.open_beat(audio_file)
+
+    def open_beat(self, audio_file: str) -> None:
+        self.show_page("loading")
+
+        self.runner.run(
+            "beat",
+            lambda: load_beat(self.ffmpeg, self.ffprobe, audio_file),
+            self.show_beat,
+            self.show_load_error,
+        )
+
+    def show_load_error(self, error: Exception) -> None:
+        """Back to the previous beat, or to the empty page."""
+        if self.beat is None:
+            self.empty_error.configure(text=str(error))
+            self.empty_error.pack(
+                padx=2 * theme.SPACE_XL, pady=(0, theme.SPACE_XL)
+            )
+            self.show_page("empty")
+        else:
+            self.show_page("main")
+            self.set_status(" ".join(str(error).split()), theme.ERROR)
+
+    def show_beat(self, beat: BeatData) -> None:
+        self.beat = None  # refresh() waits until everything is filled in
+
+        folder = os.path.dirname(beat.audio_file)
+
+        self.show_page("main")
+
+        # The picture areas need their real width before the previews start
+        self.update_idletasks()
+
+        self.beat_card.show(beat)
+        self.recording_card.view.reset()
+        self.artwork_card.show(beat.images, folder)
+        self.recording_card.show(beat.videos, folder)
+        self.shorts_file = beat.shorts_file
+
+        bpm = None
+
+        if beat.known is not None:
+            bpm = beat.known[0]
+        elif beat.suggestion is not None:
+            bpm = beat.suggestion["bpm"]
+
+        self.short_card.show(
+            default_end_bar(seconds_to_bar(beat.duration, bpm)) if bpm else 9
+        )
+
+        self.beat = beat
+        self.refresh()
+        self.beat_card.bpm_entry.focus_set()
+
+    def choose_shorts_file(self) -> None:
+        path = filedialog.askopenfilename(
+            parent=self,
+            title="Select your shorts.txt",
+            initialdir=os.path.dirname(self.beat.audio_file),
+            filetypes=[("Text files", "*.txt"), ("All files", "*.*")],
+        )
+
+        if path:
+            self.shorts_file = path
+            self.refresh()
+
+    # --------------------------------------------------------
+    # Validation
+    # --------------------------------------------------------
+
+    def refresh(self, *args) -> None:
+        """Check all inputs and show the result. Runs after every change."""
+        if self.beat is None:
+            return
+
+        beat_error = bars_error = None
+        self.beat_values = self.bars = None
+
+        try:
+            self.beat_values = resolve_values(
+                self.beat_card.bpm_var.get(), self.beat_card.key_var.get(),
+                self.beat.known,
+            )
+        except ValueError as error:
+            beat_error = str(error)
+        else:
+            try:
+                self.bars = read_bars(
+                    self.short_card.start_var.get(),
+                    self.short_card.end_var.get(),
+                    self.beat_values[0], self.beat.duration,
+                )
+            except ValueError as error:
+                bars_error = str(error)
+
+        self.beat_card.show_state(
+            self.beat_values[0] if self.beat_values else None, beat_error
+        )
+        self.short_card.show_state(self.bars, bars_error)
+
+        if self.shorts_file:
+            self.template_card.grid_remove()
+        else:
+            self.template_card.grid()
+
+        # From top to bottom, the footer shows the first one
+        problems = (
+            beat_error,
+            None if self.artwork_card.path else "Choose an artwork.",
+            bars_error,
+            None if self.shorts_file else SHORTS_MISSING,
+        )
+        self.problem = next((text for text in problems if text), None)
+
+        self.set_status(self.problem or "Ready.", theme.MUTED)
+        self.update_create_button()
+
+    def set_status(self, text: str, color: str) -> None:
+        self.status.configure(text=text, text_color=color)
+
+    def update_create_button(self) -> None:
+        if self.problem:
+            self.create_button.configure(
+                state="disabled", fg_color=theme.FIELD,
+                text_color_disabled=theme.MUTED,
+            )
+        else:
+            self.create_button.configure(state="normal", fg_color=theme.ACCENT)
+
+    def collect(self) -> Inputs:
+        """All inputs for rendering. Raises ValueError if something is missing."""
+        if self.beat is None:
+            raise ValueError("Choose a beat first.")
+
+        self.refresh()
+
+        if self.problem:
+            raise ValueError(self.problem)
+
+        settings: Dict[str, Any] = dict(self.bars)
+        settings["crop_position"] = self.recording_card.view.position
+
+        return Inputs(
+            self.beat.audio_file, self.beat.name, self.beat_values[0],
+            self.artwork_card.path, self.recording_card.path,
+            self.shorts_file, settings,
+        )
+
+    # --------------------------------------------------------
+    # Rendering
+    # --------------------------------------------------------
+
+    def create(self) -> None:
+        """Button "Create" and the Enter key."""
+        if self.page == "main" and not self.problem:
+            self.start_render()
+
+    def start_render(self) -> None:
+        self.collect()
+        self.set_status(
+            "Rendering is not connected to this window yet. "
+            "Please use main.py.", theme.WARNING,
+        )
+
+
+def main() -> None:
+    ffmpeg, ffprobe = find_ffmpeg()
+
+    if ffmpeg is None:
+        sys.exit("FFmpeg was not found.")
+
+    AppWindow(ffmpeg, ffprobe).mainloop()
+
+
+if __name__ == "__main__":
+    main()
