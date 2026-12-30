@@ -38,6 +38,13 @@ class FitWindowTest(unittest.TestCase):
             with self.subTest(screen):
                 self.assertEqual(app_window.fit_window(*screen), expected)
 
+    def test_saved_size_is_limited_to_the_screen(self):
+        for size, expected in (((1400, 900), (1400, 900)),
+                               ((3000, 2000), (1920, 1000))):
+            self.assertEqual(
+                app_window.fit_window(1920, 1080, 1.0, *size), expected
+            )
+
 
 class AppWindowTest(unittest.TestCase):
 
@@ -47,6 +54,7 @@ class AppWindowTest(unittest.TestCase):
                 app_window, "load_preview",
                 return_value=app_window.Preview("info", (1920, 1080), "", "none"),
             ),
+            mock.patch.object(app_window, "load_size", return_value=None),
             mock.patch.object(app_window, "load_peaks", return_value=[0.5, 1.0]),
             mock.patch.multiple(
                 "core.bar_range", LEAD_IN_BARS=1, LEAD_OUT_BARS=0

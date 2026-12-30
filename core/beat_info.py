@@ -2,7 +2,6 @@
 
 import os
 import re
-from tkinter import filedialog
 from typing import List, Optional, Tuple
 
 from .config import (
@@ -84,33 +83,6 @@ def locate_shorts_file(beat_folder: str) -> Optional[str]:
             return shorts_file
 
     return None
-
-
-def find_shorts_file(beat_folder: str) -> str:
-    """Like locate_shorts_file, but asks the user if it's missing."""
-    shorts_file = locate_shorts_file(beat_folder)
-
-    if shorts_file:
-        return shorts_file
-
-    print("\nshorts.txt not found next to main.py or the beat.")
-    print("Select your shorts.txt manually...")
-
-    shorts_file = filedialog.askopenfilename(
-        title="shorts.txt not found - select it manually",
-        filetypes=[
-            ("Text files", "*.txt"),
-            ("All files", "*.*"),
-        ],
-    )
-
-    if not shorts_file or not os.path.isfile(shorts_file):
-        raise FileNotFoundError(
-            "No shorts.txt selected.\n\n"
-            f"It was not found in:\n{BASE_FOLDER}\n{beat_folder}"
-        )
-
-    return shorts_file
 
 
 def build_youtube_text(timestamps_text: str, beat_name: str) -> str:

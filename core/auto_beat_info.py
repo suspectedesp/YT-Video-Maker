@@ -1,16 +1,11 @@
 """Find BPM and key when the file name does not contain them.
 
-main.py calls detect_beat_info() only if get_beat_info() could not read BPM
-and key from the file name. Values stored in the file's tags come first, the
-rest is estimated from the audio. The result is shown in a small window so
-the user can confirm or correct it before anything is rendered: tempo
-estimates are sometimes off by a factor of 2, and the key can be the relative
-major/minor.
+Values stored in the file's tags come first, the rest is estimated from the
+audio. The main window shows the result so that the user can correct it:
+tempo estimates are sometimes off by a factor of 2, and the key can be the
+relative major/minor.
 """
 
-import os
-import tkinter as tk
-from tkinter import messagebox
 from typing import Any, Dict, Optional, Tuple, Union
 
 from . import config
@@ -18,7 +13,6 @@ from .audio_tags import read_audio_tags
 from .config import BPM_LIMITS, LOW_KEY_CONFIDENCE
 from .key_names import NOTE_NAMES, parse_key_label
 from .time_utils import format_bpm
-from .ui_utils import center_window
 
 Number = Union[int, float]
 
@@ -178,186 +172,6 @@ def merge_values(tags: Dict[str, Any],
 
 
 # ============================================================
-# CONFIRMATION WINDOW
-# ============================================================
-
-PADDING = {"padx": 12, "pady": 6}
-
-
-def build_tempo_section(window, bpm_var, result):
-    """Returns the BPM entry field."""
-
-    def scale_bpm(factor):
-        try:
-            value = float(bpm_var.get().strip().replace(",", ".")) * factor
-        except ValueError:
-            return
-
-        bpm_var.set(format_bpm(normalize_bpm(value)))
-
-    bpm_frame = tk.LabelFrame(window, text="Tempo")
-    bpm_frame.pack(fill="x", **PADDING)
-
-    tk.Label(bpm_frame, text="BPM:").grid(row=0, column=0, padx=(12, 4), pady=8)
-    bpm_entry = tk.Entry(bpm_frame, textvariable=bpm_var, width=8)
-    bpm_entry.grid(row=0, column=1, pady=8)
-
-    tk.Button(bpm_frame, text="/ 2", width=4, command=lambda: scale_bpm(0.5)).grid(
-        row=0, column=2, padx=(10, 2)
-    )
-    tk.Button(bpm_frame, text="x 2", width=4, command=lambda: scale_bpm(2)).grid(
-        row=0, column=3, padx=2
-    )
-
-    alternatives = result["bpm_candidates"][1:3]
-
-    if alternatives:
-        tk.Label(bpm_frame, text="Other candidates:").grid(
-            row=0, column=4, padx=(14, 4)
-        )
-
-        for number, value in enumerate(alternatives):
-            tk.Button(
-                bpm_frame, text=format_bpm(value), width=6,
-                command=lambda v=value: bpm_var.set(format_bpm(normalize_bpm(v))),
-            ).grid(row=0, column=5 + number, padx=2, pady=8)
-
-    tk.Label(
-        bpm_frame,
-        text=(
-            "Tempo estimates are sometimes off by a factor of 2 "
-            "(70 instead of 140). Use / 2 or x 2 if the number feels wrong."
-        ),
-        fg="gray40", justify="left", wraplength=470,
-    ).grid(row=1, column=0, columnspan=8, sticky="w", padx=12, pady=(0, 8))
-
-    if result["bpm_conflict"]:
-        tk.Label(
-            bpm_frame, text=result["bpm_conflict"],
-            fg="red3", justify="left", wraplength=470,
-        ).grid(row=2, column=0, columnspan=8, sticky="w", padx=12, pady=(0, 8))
-
-    return bpm_entry
-
-
-def build_key_section(window, key_var, result):
-    def switch_to_relative():
-        other = relative_key(key_var.get())
-
-        if other:
-            key_var.set(other)
-
-    key_frame = tk.LabelFrame(window, text="Key")
-    key_frame.pack(fill="x", **PADDING)
-
-    tk.Label(key_frame, text="Key:").grid(row=0, column=0, padx=(12, 4), pady=8)
-    tk.Entry(key_frame, textvariable=key_var, width=8).grid(row=0, column=1, pady=8)
-
-    tk.Button(
-        key_frame, text="Relative", width=8, command=switch_to_relative
-    ).grid(row=0, column=2, padx=(10, 2))
-
-    key_alternatives = result["key_candidates"][1:3]
-
-    if key_alternatives:
-        tk.Label(key_frame, text="Other candidates:").grid(
-            row=0, column=3, padx=(14, 4)
-        )
-
-        for number, label in enumerate(key_alternatives):
-            tk.Button(
-                key_frame, text=label, width=6,
-                command=lambda v=label: key_var.set(v),
-            ).grid(row=0, column=4 + number, padx=2, pady=8)
-
-    key_note = (
-        "Minor and its relative major are often mixed up (Fmin and G#maj). "
-        "'Relative' switches between them."
-    )
-
-    if result["key_uncertain"]:
-        key_note = "The key estimate is uncertain. " + key_note
-
-    tk.Label(
-        key_frame, text=key_note, fg="gray40", justify="left", wraplength=470,
-    ).grid(row=1, column=0, columnspan=8, sticky="w", padx=12, pady=(0, 8))
-
-
-def build_buttons(window, confirm, cancel):
-    buttons = tk.Frame(window)
-    buttons.pack(fill="x", padx=12, pady=(6, 12))
-
-    tk.Button(buttons, text="Use these values", width=16, command=confirm).pack(
-        side="right"
-    )
-    tk.Button(buttons, text="Cancel", width=10, command=cancel).pack(
-        side="right", padx=(0, 8)
-    )
-
-
-def ask_confirmation(root: tk.Tk, file_name: str,
-                     result: Dict[str, Any]) -> Optional[Tuple[Number, str]]:
-    """Show the values (see merge_values) and let the user correct them.
-
-    Returns (bpm, key), or None if the window was cancelled.
-    """
-    window = tk.Toplevel(root)
-    window.title("BPM and key")
-    window.resizable(False, False)
-
-    answer = {"value": None}
-
-    bpm_var = tk.StringVar(value=format_bpm(normalize_bpm(result["bpm"])))
-    key_var = tk.StringVar(value=result["key"])
-
-    def finish(value):
-        answer["value"] = value
-        window.destroy()
-
-    def confirm(event=None):
-        try:
-            values = read_values(bpm_var.get(), key_var.get())
-        except ValueError as error:
-            messagebox.showerror("Invalid input", str(error), parent=window)
-            return
-
-        finish(values)
-
-    def cancel(event=None):
-        finish(None)
-
-    window.protocol("WM_DELETE_WINDOW", cancel)
-    window.bind("<Escape>", cancel)
-    window.bind("<Return>", confirm)
-
-    tk.Label(
-        window,
-        text=(
-            f"'{file_name}' has no BPM and key in its name.\n"
-            f"BPM: {result['bpm_source']}. Key: {result['key_source']}.\n"
-            "Please check them."
-        ),
-        justify="left",
-    ).pack(anchor="w", **PADDING)
-
-    bpm_entry = build_tempo_section(window, bpm_var, result)
-    build_key_section(window, key_var, result)
-    build_buttons(window, confirm, cancel)
-
-    center_window(window)
-
-    window.lift()
-    window.focus_force()
-
-    bpm_entry.focus_set()
-    bpm_entry.select_range(0, "end")
-
-    root.wait_window(window)
-
-    return answer["value"]
-
-
-# ============================================================
 # FINDING THE VALUES
 # ============================================================
 
@@ -430,35 +244,3 @@ def suggest_beat_info(ffmpeg: str, ffprobe: str, audio_file: str,
         print(result["bpm_conflict"])
 
     return result
-
-
-def detect_beat_info(
-    root: tk.Tk, ffmpeg: str, audio_file: str, filename_error: Exception,
-    ffprobe: str,
-) -> Tuple[Optional[Tuple[str, Number, str]], Optional[str]]:
-    """Find name, BPM and key for a file whose name does not contain them.
-
-    Returns (info, cancel_reason):
-      info          (beat_name, bpm, key), or None if nothing can be used
-      cancel_reason text for the "cancelled" message if the user cancelled,
-                    otherwise None (errors are already shown in a dialog)
-    """
-    file_name = os.path.basename(audio_file)
-    beat_name = os.path.splitext(file_name)[0]
-
-    try:
-        result = suggest_beat_info(ffmpeg, ffprobe, audio_file, filename_error)
-    except BeatInfoError as error:
-        messagebox.showerror("BPM and key missing", str(error))
-        return None, None
-
-    values = ask_confirmation(root, file_name, result)
-
-    if values is None:
-        return None, "BPM and key were not confirmed."
-
-    bpm, key = values
-
-    print(f"Using: {format_bpm(bpm)} BPM, {key}")
-
-    return (beat_name, bpm, key), None

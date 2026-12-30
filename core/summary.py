@@ -1,8 +1,6 @@
-"""Final summary in the console and in a window."""
+"""Result of the rendering and its summary."""
 
-import os
 from dataclasses import dataclass
-from tkinter import messagebox
 from typing import Any, Dict, List, Optional, Tuple
 
 from .config import SHOW_TIMING
@@ -133,50 +131,3 @@ def result_notes(result: RenderResult) -> List[Tuple[str, str]]:
         notes.append(("Short without audio", "\n".join(NO_AUDIO_NOTE)))
 
     return notes
-
-
-def build_window_text(result: RenderResult) -> str:
-    """Summary for the final window, with file names and instructions."""
-    parts = ["Everything has been created."]
-
-    if result.youtube_warnings:
-        parts.append(format_warnings(result.youtube_warnings))
-
-    parts += [
-        f"Folder:\n{result.output_folder}",
-        f"Normal video:\n{os.path.basename(result.normal_video)}",
-        f"Thumbnail:\n{os.path.basename(result.thumbnail)}",
-        f"Short MP3 ({format_bars(result.settings)}):\n"
-        f"{os.path.basename(result.short_mp3)}",
-    ]
-
-    if result.short_video:
-        parts += [
-            f"Short video:\n{os.path.basename(result.short_video)}",
-            *NO_AUDIO_NOTE,
-        ]
-
-    if result.sync.files:
-        parts += [
-            f"Automatically aligned:\n{os.path.basename(result.sync.files[0][0])}",
-            ALIGNED_NOTE,
-        ]
-
-        if result.sync.note:
-            parts.append(result.sync.note)
-
-    elif result.sync.problem:
-        parts += [
-            f"Auto-align was not possible:\n{result.sync.problem}",
-            MANUAL_ALIGN_NOTE,
-        ]
-
-    if SHOW_TIMING:
-        parts.append(f"Time per step:\n{result.timer.summary()}")
-
-    return "\n\n".join(parts)
-
-
-def show_summary(result: RenderResult) -> None:
-    print("\n" + build_console_text(result))
-    messagebox.showinfo("Finished", build_window_text(result))

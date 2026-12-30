@@ -225,4 +225,7 @@ ffprobe.exe
 /core/ffmpeg
 /core/ffprobe
 
+# Size of the main window, written by the program
+/window_state.json
+
 /docs

@@ -18,6 +18,7 @@ from .bar_range import default_end_bar, describe_bars, fmt, read_bars
 from .beat_loader import BeatData, load_beat
 from .config import (
     AUDIO_EXTENSIONS,
+    BASE_FOLDER,
     IMAGE_EXTENSIONS,
     LEAD_IN_BARS,
     LEAD_OUT_BARS,
@@ -52,6 +53,7 @@ from .time_utils import format_bpm, format_time, seconds_to_bar
 from .ui_utils import open_path
 from .waveform import load_peaks
 from .waveform_view import WaveformView
+from .window_state import load_size, save_size
 
 WINDOW_WIDTH = 1080
 WINDOW_HEIGHT = 780
@@ -60,6 +62,11 @@ MIN_HEIGHT = 560
 
 # Kept free for the title bar and the taskbar
 SCREEN_MARGIN = 80
+
+WINDOW_STATE_FILE = os.path.join(BASE_FOLDER, "window_state.json")
+
+# Optional, the program does not come with an icon
+ICON_FILE = os.path.join(BASE_FOLDER, "assets", "icon.ico")
 
 # Entries of the file menus
 CHOOSE_FILE = "Choose file…"
@@ -77,12 +84,13 @@ SHORTS_MISSING = "Choose a shorts.txt, it is the template for the description."
 # Window size
 # ============================================================
 
-def fit_window(screen_width: int, screen_height: int,
-               scaling: float) -> Tuple[int, int]:
-    """Window size that fits on the screen, in unscaled units."""
+def fit_window(screen_width: int, screen_height: int, scaling: float,
+               width: int = WINDOW_WIDTH,
+               height: int = WINDOW_HEIGHT) -> Tuple[int, int]:
+    """Limit the window size to the screen, in unscaled units."""
     return (
-        int(min(WINDOW_WIDTH, screen_width / scaling)),
-        int(min(WINDOW_HEIGHT, screen_height / scaling - SCREEN_MARGIN)),
+        int(min(width, screen_width / scaling)),
+        int(min(height, screen_height / scaling - SCREEN_MARGIN)),
     )
 
 
@@ -615,6 +623,7 @@ class AppWindow(ctk.CTk):
 
         self.protocol("WM_DELETE_WINDOW", self.close)
         self.set_window_size()
+        self.set_icon()
 
         self.columnconfigure(0, weight=1)
         self.rowconfigure(0, weight=1)
@@ -640,11 +649,37 @@ class AppWindow(ctk.CTk):
         screen_width, screen_height = get_screen_size(self)
         width, height = fit_window(screen_width, screen_height, scaling)
 
+        min_width = min(MIN_WIDTH, width)
+        min_height = min(MIN_HEIGHT, height)
+
+        saved_size = load_size(WINDOW_STATE_FILE)
+
+        if saved_size:
+            width, height = fit_window(
+                screen_width, screen_height, scaling, *saved_size
+            )
+            width = max(min_width, width)
+            height = max(min_height, height)
+
         x = max(0, int(screen_width - width * scaling) // 2)
         y = max(0, int(screen_height - height * scaling) // 3)
 
-        self.minsize(min(MIN_WIDTH, width), min(MIN_HEIGHT, height))
+        self.minsize(min_width, min_height)
         self.geometry(f"{width}x{height}+{x}+{y}")
+
+    def set_icon(self) -> None:
+        if sys.platform.startswith("win") and os.path.isfile(ICON_FILE):
+            try:
+                self.iconbitmap(ICON_FILE)
+            except tk.TclError as error:
+                print(f"Could not use {ICON_FILE}: {error}")
+
+    def save_window_size(self) -> None:
+        # A maximized window would not leave a useful size
+        if self.state() == "normal":
+            size = self.geometry().split("+")[0].split("-")[0]
+            width, height = size.split("x")
+            save_size(WINDOW_STATE_FILE, int(width), int(height))
 
     def destroy(self) -> None:
         shutil.rmtree(self.temp_dir, ignore_errors=True)
@@ -1136,6 +1171,8 @@ class AppWindow(ctk.CTk):
         self.cancel_render()
 
     def finish_closing(self) -> None:
+        self.save_window_size()
+
         # Not directly: the runner may still have callbacks to run
         self.after_idle(self.destroy)
 

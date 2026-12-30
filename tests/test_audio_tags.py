@@ -186,33 +186,30 @@ class MergeTest(unittest.TestCase):
         self.assertIsNone(self.merge(128.0, None, None))
 
 
-class DetectTest(unittest.TestCase):
+class SuggestTest(unittest.TestCase):
 
-    def detect(self, tags, error):
+    def suggest(self, tags, error):
         with mock.patch.multiple(
-            auto_beat_info, messagebox=mock.DEFAULT,
+            auto_beat_info,
             read_audio_tags=mock.Mock(return_value=tags),
             estimate_beat_info=mock.Mock(side_effect=error),
-            ask_confirmation=mock.Mock(return_value=(128, "Cmin")),
-        ) as mocks, mock.patch("builtins.print"):
-            answer = auto_beat_info.detect_beat_info(
-                None, "ffmpeg", "My Beat.mp3", ValueError("no BPM"), "ffprobe"
+        ), mock.patch("builtins.print"):
+            return auto_beat_info.suggest_beat_info(
+                "ffmpeg", "ffprobe", "My Beat.mp3", ValueError("no BPM")
             )
-            return answer, mocks["messagebox"].showerror.called
 
     def test_tags_are_enough_without_analysis(self):
         for error in (ImportError("numpy"), RuntimeError("")):
-            answer, failed = self.detect({"bpm": 128.0, "key": "Cmin"}, error)
+            result = self.suggest({"bpm": 128.0, "key": "Cmin"}, error)
 
-            self.assertEqual(answer, (("My Beat", 128, "Cmin"), None))
-            self.assertFalse(failed)
+            self.assertEqual((result["bpm"], result["key"]), (128, "Cmin"))
 
     def test_one_tag_is_not_enough(self):
         for error in (ImportError("numpy"), RuntimeError("")):
-            answer, failed = self.detect({"bpm": 128.0, "key": None}, error)
-
-            self.assertEqual(answer, (None, None))
-            self.assertTrue(failed)
+            with self.assertRaisesRegex(
+                auto_beat_info.BeatInfoError, "no BPM"
+            ):
+                self.suggest({"bpm": 128.0, "key": None}, error)
 
 
 if __name__ == "__main__":
