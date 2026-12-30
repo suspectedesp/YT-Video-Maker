@@ -1,8 +1,12 @@
+import contextlib
+import io
+import time
 import tkinter as tk
 import unittest
 from unittest import mock
 
 from core.beat_loader import BeatData
+from core.render_job import RenderError
 
 try:
     from core import app_window
@@ -178,6 +182,100 @@ class AppWindowTest(unittest.TestCase):
             "old info", (1920, 1080), "", "none"
         ))
         self.assertNotIn("old info", card.info.cget("text"))
+
+    # --- Rendering --------------------------------------------
+
+    def start(self, render, beat=None):
+        """Press "Create" with a fake render function."""
+        for patcher in (
+            mock.patch.object(app_window, "render", render),
+            mock.patch.object(app_window, "open_path"),
+            mock.patch.object(app_window.messagebox, "askokcancel"),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            patcher.__enter__()
+            self.addCleanup(patcher.__exit__, None, None, None)
+
+        self.window.show_beat(beat or make_beat())
+        self.window.create()
+        self.assertEqual(self.window.page, "render")
+
+    def wait_for(self, condition):
+        end = time.time() + 5
+
+        while not condition():
+            self.assertLess(time.time(), end, "timeout")
+            self.window.runner.drain()
+            time.sleep(0.005)
+
+    @staticmethod
+    def render_until_cancelled(ffmpeg, ffprobe, inputs, on_step, control):
+        on_step("description", "running", "")
+        control.on_progress(0.5)
+        control.cancelled.wait(5)
+        control.check()
+
+    def test_cancel_returns_to_the_same_inputs(self):
+        self.start(self.render_until_cancelled)
+        self.window.cancel_render()
+        self.wait_for(lambda: self.window.page == "main")
+
+        self.assertIn("Cancelled", self.window.status.cget("text"))
+        self.assert_ready()
+        self.assertEqual(self.window.beat_card.bpm_var.get(), "120")
+        self.assertEqual(self.window.collect().image_file, "beats/cover.png")
+
+    def test_failed_step_is_marked(self):
+        def render(ffmpeg, ffprobe, inputs, on_step, control):
+            on_step("description", "running", "")
+            on_step("description", "done", "")
+            on_step("thumbnail", "running", "")
+            raise RenderError("Thumbnail Error", "boom")
+
+        self.start(render)
+        self.wait_for(lambda: self.window.control is None)
+
+        view = self.window.pages["render"]
+        self.assertEqual(self.window.page, "render")
+        self.assertEqual(view.states["description"], "done")
+        self.assertEqual(view.states["thumbnail"], "failed")
+
+        self.window.leave_render_page()
+        self.assertEqual(self.window.page, "main")
+        self.assert_ready()
+
+    def test_no_other_beat_while_rendering(self):
+        self.start(self.render_until_cancelled)
+
+        with mock.patch.object(
+            app_window.filedialog, "askopenfilename"
+        ) as dialog:
+            self.window.choose_beat()
+
+        dialog.assert_not_called()
+        self.window.cancel_render()
+        self.wait_for(lambda: self.window.page == "main")
+
+    def test_closing_waits_for_the_end_of_the_job(self):
+        self.start(self.render_until_cancelled)
+
+        with mock.patch.object(self.window, "finish_closing") as finish:
+            app_window.messagebox.askokcancel.return_value = False
+            self.window.close()
+            self.assertFalse(self.window.control.cancelled.is_set())
+
+            app_window.messagebox.askokcancel.return_value = True
+            self.window.close()
+            finish.assert_not_called()
+
+            self.wait_for(lambda: finish.called)
+
+        self.assertTrue(self.window.render_finished.is_set())
+
+    def test_interrupt_stops_the_job(self):
+        self.start(self.render_until_cancelled)
+        self.assertTrue(self.window.stop_render(timeout=5))
+        self.wait_for(lambda: self.window.control is None)
 
 
 if __name__ == "__main__":

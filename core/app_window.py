@@ -1,14 +1,12 @@
-"""The main window: choose a beat, check everything, create the files.
-
-Try it without rendering:  python -m core.app_window
-"""
+"""The main window: choose a beat, check everything, create the files."""
 
 import os
 import shutil
 import sys
 import tempfile
+import threading
 import tkinter as tk
-from tkinter import filedialog
+from tkinter import filedialog, messagebox
 from typing import Any, Callable, Dict, List, NamedTuple, Optional, Sequence, Tuple
 
 import customtkinter as ctk
@@ -26,10 +24,32 @@ from .config import (
     VIDEO_EXTENSIONS,
 )
 from .crop_view import CropView, PictureView
-from .ffmpeg_tools import extract_frame, find_ffmpeg, get_video_resolution
+from .ffmpeg_tools import (
+    RenderCancelled,
+    RunControl,
+    extract_frame,
+    get_video_resolution,
+)
 from .file_finder import describe_file, dialog_filetypes
-from .render_job import Inputs
+from .progress_view import ProgressView
+from .render_job import (
+    Inputs,
+    RenderError,
+    get_output_folder,
+    plan_steps,
+    render,
+)
+from .result_view import ResultView
+from .summary import RenderResult, build_console_text
+from .theme import (
+    make_entry,
+    make_label,
+    show_or_hide,
+    small_button,
+    wrap_labels,
+)
 from .time_utils import format_bpm, format_time, seconds_to_bar
+from .ui_utils import open_path
 
 WINDOW_WIDTH = 1080
 WINDOW_HEIGHT = 780
@@ -43,6 +63,10 @@ SCREEN_MARGIN = 80
 CHOOSE_FILE = "Choose file…"
 NO_VIDEO = "No video"
 NO_ARTWORK = "No artwork selected"
+
+CANCELLED = (
+    "Cancelled. Files that were already finished stay in the output folder."
+)
 
 SHORTS_MISSING = "Choose a shorts.txt, it is the template for the description."
 
@@ -72,58 +96,6 @@ def get_screen_size(window: tk.Tk) -> Tuple[int, int]:
         return metrics(0), metrics(1)
 
     return window.winfo_screenwidth(), window.winfo_screenheight()
-
-
-# ============================================================
-# Small widgets
-# ============================================================
-
-def make_label(parent, text: str = "", size: int = theme.SIZE_TEXT,
-               bold: bool = False, color: str = theme.TEXT) -> ctk.CTkLabel:
-    return ctk.CTkLabel(
-        parent, text=text, font=theme.font(size, bold), text_color=color,
-        anchor="w", justify="left",
-    )
-
-
-def make_entry(parent, variable: tk.StringVar) -> ctk.CTkEntry:
-    return ctk.CTkEntry(
-        parent, textvariable=variable, width=72, font=theme.font(),
-        corner_radius=theme.FIELD_RADIUS, border_width=1,
-        fg_color=theme.FIELD, border_color=theme.BORDER, text_color=theme.TEXT,
-    )
-
-
-def small_button(parent, text: str, command: Callable[[], Any],
-                 width: int = 44) -> ctk.CTkButton:
-    button = theme.secondary_button(parent, text, command)
-    button.configure(width=width, height=28)
-
-    return button
-
-
-def wrap_labels(container: ctk.CTkFrame, labels: Sequence[ctk.CTkLabel],
-                reserved: int = 2 * theme.SPACE_L) -> None:
-    """Break the lines of the labels at the width of the container."""
-
-    def update(event):
-        scaling = ctk.ScalingTracker.get_widget_scaling(container)
-        width = max(1, int(event.width / scaling) - reserved)
-
-        for label in labels:
-            label.configure(wraplength=width)
-
-    container.bind("<Configure>", update)
-
-
-def show_or_hide(label: ctk.CTkLabel, text: Optional[str]) -> None:
-    """Empty labels take no space. The label must be in a grid."""
-    label.configure(text=text or "")
-
-    if text:
-        label.grid()
-    else:
-        label.grid_remove()
 
 
 # ============================================================
@@ -618,6 +590,14 @@ class AppWindow(ctk.CTk):
         self.bars: Optional[Dict[str, float]] = None
         self.problem: Optional[str] = None
 
+        # Only set while rendering
+        self.control: Optional[RunControl] = None
+        self.render_finished = threading.Event()
+
+        self.closing = False
+        self.interrupted = False
+
+        self.protocol("WM_DELETE_WINDOW", self.close)
         self.set_window_size()
 
         self.columnconfigure(0, weight=1)
@@ -807,11 +787,23 @@ class AppWindow(ctk.CTk):
         else:
             self.loading_bar.stop()
 
+    def replace_page(self, name: str, page: ctk.CTkFrame) -> None:
+        """Show a new page instead of the older one with this name."""
+        old_page = self.pages.get(name)
+        self.pages[name] = page
+        self.show_page(name)
+
+        if old_page is not None:
+            old_page.destroy()
+
     # --------------------------------------------------------
     # Beat
     # --------------------------------------------------------
 
     def choose_beat(self) -> None:
+        if self.control is not None:
+            return  # Ctrl+O while rendering
+
         audio_file = filedialog.askopenfilename(
             parent=self,
             title="Select your type beat",
@@ -974,25 +966,172 @@ class AppWindow(ctk.CTk):
 
     def create(self) -> None:
         """Button "Create" and the Enter key."""
-        if self.page == "main" and not self.problem:
+        if self.page == "main" and self.beat is not None and not self.problem:
             self.start_render()
 
     def start_render(self) -> None:
-        self.collect()
-        self.set_status(
-            "Rendering is not connected to this window yet. "
-            "Please use main.py.", theme.WARNING,
+        inputs = self.collect()
+        self.print_inputs(inputs)
+
+        view = ProgressView(
+            self, plan_steps(bool(inputs.mkv_file)), self.cancel_render
+        )
+        self.replace_page("render", view)
+
+        post = self.runner.post
+        finished = threading.Event()
+        control = RunControl(
+            on_progress=lambda fraction: post(view.set_progress, fraction)
         )
 
+        self.control = control
+        self.render_finished = finished
 
-def main() -> None:
-    ffmpeg, ffprobe = find_ffmpeg()
+        def work():
+            try:
+                return render(
+                    self.ffmpeg, self.ffprobe, inputs,
+                    lambda *step: post(view.set_step, *step), control,
+                )
+            finally:
+                finished.set()
 
-    if ffmpeg is None:
-        sys.exit("FFmpeg was not found.")
+        self.runner.run(
+            "render", work, self.render_done,
+            lambda error: self.render_failed(error, inputs),
+        )
 
-    AppWindow(ffmpeg, ffprobe).mainloop()
+    def print_inputs(self, inputs: Inputs) -> None:
+        settings = inputs.settings
+        start_time = settings["start_time"]
+        end_time = settings["end_time"]
+
+        print(f"\nBeat name: {inputs.beat_name}")
+        print(f"BPM: {inputs.bpm}")
+        print(f"Key: {self.beat_values[1]}")
+        print(f"Beat length: {format_time(self.beat.duration)}")
+        print(f"Artwork: {inputs.image_file}")
+
+        if inputs.mkv_file:
+            print(f"Video: {inputs.mkv_file}")
+        else:
+            print("No video selected. Only the Short MP3 will be created.")
+
+        print(
+            f"\nShort MP3: bar {settings['start_bar']:g} -> "
+            f"bar {settings['end_bar']:g}  "
+            f"({format_time(start_time)} -> {format_time(end_time)}, "
+            f"{format_time(end_time - start_time)})"
+        )
+
+        if inputs.mkv_file:
+            print(f"Crop position: {settings['crop_position']}")
+
+    def cancel_render(self) -> None:
+        if self.control is not None:
+            self.control.cancelled.set()
+            self.pages["render"].show_cancelling()
+
+    def render_done(self, result: RenderResult) -> None:
+        self.control = None
+
+        print("\n" + build_console_text(result))
+
+        if self.closing:
+            self.finish_closing()
+            return
+
+        self.replace_page("result", ResultView(self, result, self.choose_beat))
+        open_path(result.output_folder)
+
+    def render_failed(self, error: Exception, inputs: Inputs) -> None:
+        self.control = None
+
+        if self.closing:
+            self.finish_closing()
+            return
+
+        if isinstance(error, RenderCancelled):
+            print("\nCancelled.")
+            self.leave_render_page()
+            self.set_status(CANCELLED, theme.WARNING)
+            return
+
+        if isinstance(error, RenderError):
+            title, message = error.title, error.message
+        else:
+            title, message = "Unexpected Error", str(error) or repr(error)
+
+        print(f"\n{title}: {message}")
+
+        folder = get_output_folder(inputs)
+
+        self.pages["render"].show_failed(
+            title, message, self.leave_render_page,
+            (lambda: open_path(folder)) if os.path.isdir(folder) else None,
+        )
+
+    def leave_render_page(self) -> None:
+        """Back to the unchanged inputs."""
+        self.show_page("main")
+        self.refresh()
+
+    # --------------------------------------------------------
+    # Closing
+    # --------------------------------------------------------
+
+    def close(self) -> None:
+        """Close button of the window. FFmpeg must not keep running."""
+        if self.closing:
+            return
+
+        if self.control is not None and not messagebox.askokcancel(
+            "Type Beat Video Maker", "Cancel rendering and quit?", parent=self
+        ):
+            return
+
+        # The rendering may have ended while the question was open
+        if self.control is None:
+            self.finish_closing()
+            return
+
+        # render_done or render_failed closes the window
+        self.closing = True
+        self.cancel_render()
+
+    def finish_closing(self) -> None:
+        # Not directly: the runner may still have callbacks to run
+        self.after_idle(self.destroy)
+
+    def stop_render(self, timeout: float) -> bool:
+        """Cancel and wait, without the window. False if it takes too long."""
+        if self.control is None:
+            return True
+
+        self.control.cancelled.set()
+
+        return self.render_finished.wait(timeout)
+
+    def report_callback_exception(self, kind, error, trace) -> None:
+        # Tkinter would only print Ctrl+C and carry on
+        if issubclass(kind, KeyboardInterrupt):
+            self.interrupted = True
+            self.quit()
+        else:
+            super().report_callback_exception(kind, error, trace)
 
 
-if __name__ == "__main__":
-    main()
+def run(ffmpeg: str, ffprobe: str) -> None:
+    """Show the window until it is closed.
+
+    Raises KeyboardInterrupt after Ctrl+C in the console.
+    """
+    window = AppWindow(ffmpeg, ffprobe)
+
+    try:
+        window.mainloop()
+
+        if window.interrupted:
+            raise KeyboardInterrupt
+    finally:
+        window.stop_render(timeout=10)

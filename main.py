@@ -2,13 +2,11 @@
 
 Start with:  python main.py
 
-Flow: ALL inputs are collected first (beat, artwork, MKV, start/end bar,
-crop position), then everything runs without further interaction.
+Everything happens in one window (core/app_window.py): ALL inputs are
+collected first, then everything runs without further interaction.
 """
 
 import os
-import subprocess
-import sys
 import tkinter as tk
 from tkinter import filedialog, messagebox
 from typing import Optional
@@ -18,9 +16,8 @@ from core.beat_info import find_shorts_file, get_beat_info
 from core.config import AUDIO_EXTENSIONS, IMAGE_EXTENSIONS, VIDEO_EXTENSIONS
 from core.ffmpeg_tools import find_ffmpeg, get_media_duration
 from core.file_finder import dialog_filetypes, select_file
-from core.render_job import Inputs, RenderError, render
+from core.render_job import Inputs
 from core.settings_dialog import ask_settings
-from core.summary import show_summary
 from core.time_utils import format_time
 
 
@@ -36,19 +33,6 @@ def report_cancel(reason: str) -> None:
         "Cancelled",
         f"Cancelled: {reason}\n\nNothing was created.",
     )
-
-
-def open_folder(path: str) -> None:
-    """Open the folder in the file explorer."""
-    try:
-        if sys.platform.startswith("win"):
-            os.startfile(path)
-        elif sys.platform == "darwin":
-            subprocess.run(["open", path])
-        else:
-            subprocess.run(["xdg-open", path])
-    except Exception as error:
-        print(f"Could not open the folder: {error}")
 
 
 # ============================================================
@@ -172,20 +156,23 @@ def collect_inputs(root: tk.Tk, ffmpeg: str, ffprobe: str) -> Optional[Inputs]:
 # MAIN
 # ============================================================
 
+def show_startup_error(title: str, message: str) -> None:
+    # Without a root window tkinter would open an empty one
+    root = tk.Tk()
+    root.withdraw()
+
+    messagebox.showerror(title, message)
+
+
 def main() -> None:
     print("=" * 60)
     print("TYPE BEAT VIDEO MAKER")
     print("=" * 60)
 
-    # Before the first message box: without a root window tkinter would open
-    # an empty one.
-    root = tk.Tk()
-    root.withdraw()
-
     ffmpeg, ffprobe = find_ffmpeg()
 
     if ffmpeg is None:
-        messagebox.showerror(
+        show_startup_error(
             "FFmpeg not found",
             "FFmpeg was not found.\n\n"
             "Put ffmpeg and ffprobe in the same folder as main.py, "
@@ -196,19 +183,19 @@ def main() -> None:
     print(f"\nFFmpeg:\n{ffmpeg}")
     print(f"\nFFprobe:\n{ffprobe}")
 
-    inputs = collect_inputs(root, ffmpeg, ffprobe)
-
-    if inputs is None:
-        return
-
     try:
-        result = render(ffmpeg, ffprobe, inputs)
-    except RenderError as error:
-        messagebox.showerror(error.title, error.message)
+        # Here, so that a missing package leads to a message
+        from core.app_window import run
+    except ImportError as error:
+        show_startup_error(
+            "Setup needed",
+            f"A Python package is missing ({error}).\n\n"
+            "Run setup.bat (Windows) or ./setup.sh (Linux/macOS) once, "
+            "then start the program again.",
+        )
         return
 
-    open_folder(result.output_folder)
-    show_summary(result)
+    run(ffmpeg, ffprobe)
 
 
 if __name__ == "__main__":

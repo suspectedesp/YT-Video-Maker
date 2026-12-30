@@ -1,7 +1,8 @@
 """Colors, fonts and basic widgets of the main window."""
 
 import sys
-from typing import Any, Callable
+import tkinter as tk
+from typing import Any, Callable, Optional, Sequence
 
 import customtkinter as ctk
 
@@ -78,3 +79,51 @@ def secondary_button(parent: Any, text: str,
         fg_color=FIELD, hover_color=BORDER, text_color=TEXT,
         font=font(),
     )
+
+
+def make_label(parent, text: str = "", size: int = SIZE_TEXT,
+               bold: bool = False, color: str = TEXT) -> ctk.CTkLabel:
+    return ctk.CTkLabel(
+        parent, text=text, font=font(size, bold), text_color=color,
+        anchor="w", justify="left",
+    )
+
+
+def make_entry(parent, variable: tk.StringVar) -> ctk.CTkEntry:
+    return ctk.CTkEntry(
+        parent, textvariable=variable, width=72, font=font(),
+        corner_radius=FIELD_RADIUS, border_width=1,
+        fg_color=FIELD, border_color=BORDER, text_color=TEXT,
+    )
+
+
+def small_button(parent, text: str, command: Callable[[], Any],
+                 width: int = 44) -> ctk.CTkButton:
+    button = secondary_button(parent, text, command)
+    button.configure(width=width, height=28)
+
+    return button
+
+
+def wrap_labels(container: ctk.CTkFrame, labels: Sequence[ctk.CTkLabel],
+                reserved: int = 2 * SPACE_L) -> None:
+    """Break the lines of the labels at the width of the container."""
+
+    def update(event):
+        scaling = ctk.ScalingTracker.get_widget_scaling(container)
+        width = max(1, int(event.width / scaling) - reserved)
+
+        for label in labels:
+            label.configure(wraplength=width)
+
+    container.bind("<Configure>", update)
+
+
+def show_or_hide(label: ctk.CTkLabel, text: Optional[str]) -> None:
+    """Empty labels take no space. The label must be in a grid."""
+    label.configure(text=text or "")
+
+    if text:
+        label.grid()
+    else:
+        label.grid_remove()

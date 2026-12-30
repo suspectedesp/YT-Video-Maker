@@ -59,6 +59,11 @@ def plan_steps(has_recording: bool) -> List[str]:
     ]
 
 
+def get_output_folder(inputs: Inputs) -> str:
+    """Folder named after the beat, next to the beat file."""
+    return os.path.join(os.path.dirname(inputs.audio_file), inputs.beat_name)
+
+
 def read_duration(ffprobe: str, media_file: str) -> Optional[float]:
     """Length in seconds, None if unknown (only needed for the progress)."""
     try:
@@ -89,7 +94,7 @@ def render(ffmpeg: str, ffprobe: str, inputs: Inputs,
 
     # --- Output folder & file names --------------------------
 
-    output_folder = os.path.join(os.path.dirname(audio_file), beat_name)
+    output_folder = get_output_folder(inputs)
 
     try:
         os.makedirs(output_folder, exist_ok=True)

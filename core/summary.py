@@ -3,11 +3,26 @@
 import os
 from dataclasses import dataclass
 from tkinter import messagebox
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from .config import SHOW_TIMING
 from .synced_short import SyncResult
 from .time_utils import StepTimer
+
+NO_AUDIO_NOTE = (
+    "The Short video contains NO audio.",
+    "Add the Short MP3 separately in DaVinci Resolve.",
+)
+
+ALIGNED_NOTE = (
+    "This one is already cut to the selected bars and has the "
+    "beat audio. Please check it once before you upload it."
+)
+
+MANUAL_ALIGN_NOTE = (
+    "Align the Short video and the Short MP3 yourself in DaVinci "
+    "Resolve."
+)
 
 
 @dataclass
@@ -71,6 +86,55 @@ def build_console_text(result: RenderResult) -> str:
     return "\n\n".join(parts)
 
 
+def result_files(result: RenderResult) -> List[Tuple[str, str]]:
+    """(label, path) of every created file."""
+    files = [
+        ("Full video", result.normal_video),
+        ("Thumbnail", result.thumbnail),
+        ("Short audio", result.short_mp3),
+    ]
+
+    for number, (path, _, _) in enumerate(result.sync.files):
+        label = "Aligned Short"
+
+        if number > 0:
+            label += f" (alternative {number})"
+
+        files.append((label, path))
+
+    if result.short_video:
+        files.append(("Short without audio", result.short_video))
+
+    files.append(("Description", result.youtube_file))
+
+    return files
+
+
+def result_notes(result: RenderResult) -> List[Tuple[str, str]]:
+    """(title, text) with what is left to do for the Short video."""
+    notes = []
+
+    if result.sync.files:
+        text = ALIGNED_NOTE
+
+        if result.sync.note:
+            text += f"\n\n{result.sync.note}"
+
+        notes.append(("Aligned Short", text))
+
+    elif result.sync.problem:
+        notes.append((
+            "Aligned Short",
+            f"Auto-align was not possible:\n{result.sync.problem}\n\n"
+            f"{MANUAL_ALIGN_NOTE}",
+        ))
+
+    if result.short_video:
+        notes.append(("Short without audio", "\n".join(NO_AUDIO_NOTE)))
+
+    return notes
+
+
 def build_window_text(result: RenderResult) -> str:
     """Summary for the final window, with file names and instructions."""
     parts = ["Everything has been created."]
@@ -89,15 +153,13 @@ def build_window_text(result: RenderResult) -> str:
     if result.short_video:
         parts += [
             f"Short video:\n{os.path.basename(result.short_video)}",
-            "The Short video contains NO audio.",
-            "Add the Short MP3 separately in DaVinci Resolve.",
+            *NO_AUDIO_NOTE,
         ]
 
     if result.sync.files:
         parts += [
             f"Automatically aligned:\n{os.path.basename(result.sync.files[0][0])}",
-            "This one is already cut to the selected bars and has the "
-            "beat audio. Please check it once before you upload it.",
+            ALIGNED_NOTE,
         ]
 
         if result.sync.note:
@@ -106,8 +168,7 @@ def build_window_text(result: RenderResult) -> str:
     elif result.sync.problem:
         parts += [
             f"Auto-align was not possible:\n{result.sync.problem}",
-            "Align the Short video and the Short MP3 yourself in DaVinci "
-            "Resolve.",
+            MANUAL_ALIGN_NOTE,
         ]
 
     if SHOW_TIMING:
